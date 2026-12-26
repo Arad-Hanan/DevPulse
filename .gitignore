@@ -22,3 +22,9 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Private planning notes
+/AI/
+
+# Generated code
+backend/src/generated/
