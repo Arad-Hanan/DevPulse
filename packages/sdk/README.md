@@ -181,6 +181,40 @@ init({
 NODE_ENV=production APP_RELEASE=$(git rev-parse --short HEAD) node server.js
 ```
 
+## Source maps
+
+A production build is minified, so its stack traces say little. With the source maps of a release, DevPulse shows the original files, lines and functions. Maps that are uploaded later also help with errors from before.
+
+1. Set `release` in `init`, as described above.
+2. In the project's settings, create an upload token. Store it as a secret in your build system, in the environment variable `DEVPULSE_UPLOAD_TOKEN`. Unlike the API key, it must never be part of your app.
+3. Let the build tool create source maps. In `vite.config.ts`, `"hidden"` keeps the built files from pointing to them:
+
+   ```ts
+   export default defineConfig({
+     build: { sourcemap: "hidden" },
+     define: { __RELEASE__: JSON.stringify(release) },
+   });
+   ```
+
+4. After each build, upload the build folder with the same release, and only then publish it:
+
+   ```sh
+   npx vite build
+   npx --no devpulse-upload dist --release $(git rev-parse --short HEAD) --endpoint https://devpulse.example.com --delete
+   ```
+
+   `--no` keeps npx from downloading another package of that name if the SDK is not installed.
+
+> **Do not publish the source maps with your app.** They contain your source code, and anyone could download them. `--delete` removes them from the build folder once all of them are uploaded.
+
+The command uploads every `.js.map`, `.mjs.map` and `.cjs.map` file and reports each one. It retries temporary failures and exits with code 1 if a file could not be uploaded. Running it again is safe, because a map replaces the earlier one of the same file and release.
+
+- A file is found by its path in the build folder, which must be the end of its address: `assets/index.js` matches `https://shop.example.com/app/assets/index.js`. So name the folder that is published, not one above it.
+- DevPulse keeps file names, positions and function names, but not the source code. Only the project's owner can see them.
+- Function names are recognised in normally formatted code. Otherwise the reported name stays.
+- Minifiers merge small functions into their callers. The line that failed is still right, but a line further down can then point at the end of such a function instead of the call.
+- A map can be up to 30 MB, and the maps of a project up to 200 MB after compression. They are deleted 90 days after their last upload.
+
 ## Options
 
 | Option | Required | Description |

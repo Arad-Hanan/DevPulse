@@ -11,6 +11,7 @@ import { ingestRoutes } from "./modules/ingest/ingest.routes.js";
 import { issueRoutes, projectEnvironmentRoutes, projectIssueRoutes } from "./modules/issues/issues.routes.js";
 import { projectRoutes } from "./modules/projects/projects.routes.js";
 import { issueStatsRoutes, projectStatsRoutes } from "./modules/stats/stats.routes.js";
+import { sourceMapRoutes, sourceMapUploadRoutes } from "./modules/source-maps/source-maps.routes.js";
 import { streamRoutes } from "./realtime/stream.routes.js";
 
 export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
@@ -24,6 +25,7 @@ export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
   });
 
   app.use("/api/ingest", ingestRoutes);
+  app.use("/api/source-maps", sourceMapUploadRoutes);
 
   // JSON bodies only. Together with SameSite cookies this blocks cross-site form posts.
   app.use("/api", express.json({ limit: "20kb" }));
@@ -32,6 +34,7 @@ export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
   app.use("/api/projects/:projectId/alerts", requireUser, alertRoutes);
   app.use("/api/projects/:projectId/environments", requireUser, projectEnvironmentRoutes);
   app.use("/api/projects/:projectId/issues", requireUser, projectIssueRoutes);
+  app.use("/api/projects/:projectId/source-maps", requireUser, sourceMapRoutes);
   app.use("/api/projects/:projectId/stats", requireUser, projectStatsRoutes);
   app.use("/api/projects/:projectId/stream", requireUser, streamRoutes);
   app.use("/api/issues", requireUser, issueRoutes);

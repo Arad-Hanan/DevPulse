@@ -1,7 +1,12 @@
+import { z } from "zod";
+
 /** PostgreSQL rejects NUL characters and unpaired surrogates, so neither may reach the database. */
 export function cleanText(value: string): string {
   return value.replaceAll("\0", "").toWellFormed();
 }
+
+/** Long values are cut rather than rejected: a shortened error report beats a lost one. */
+export const cutText = (maxLength: number) => z.string().transform((value) => cleanText(value.slice(0, maxLength)));
 
 /** Deep nesting makes a small payload enormous once it is indented for display. */
 const MAX_DEPTH = 20;

@@ -10,5 +10,5 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     "unicorn/no-new-array": "off"
   },
-  "ignorePatterns": ["**/dist", "**/generated", "e2e/.dist", "e2e/.vite", ".claude"]
+  "ignorePatterns": ["**/dist", "**/generated", "e2e/.dist", "e2e/.dist-demo", "e2e/.vite", ".claude"]
 }

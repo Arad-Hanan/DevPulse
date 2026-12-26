@@ -5,6 +5,8 @@
     "moduleResolution": "NodeNext",
     "rootDir": ".",
     "outDir": "dist",
+    // map-worker.ts imports a .ts file, because Node.js itself loads it in development and in tests.
+    "rewriteRelativeImportExtensions": true,
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,

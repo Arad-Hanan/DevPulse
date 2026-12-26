@@ -60,6 +60,10 @@ Other receivers get a JSON body with `reason`, `project`, `issue` and `url`, and
 
 A failed alert is tried 6 times over about two and a half hours. Alerts of one webhook are sent at least 2 seconds apart. When a receiver answers 429, the webhook waits as long as `Retry-After` says, and this does not count as a failed attempt. Two optional settings are described in `backend/.env.example`: `DASHBOARD_URL` adds links to alerts, and `ALERTS_ALLOW_PRIVATE_ADDRESSES` decides whether alerts may call addresses inside your own network.
 
+## Source maps
+
+A release's source maps can be uploaded with a command of the SDK, and stack traces then show the original files, lines and functions. See the [SDK documentation](packages/sdk/README.md#source-maps).
+
 ## Tests
 
 The tests need the services running. They use their own databases.

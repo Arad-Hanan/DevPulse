@@ -1,8 +1,5 @@
 import { z } from "zod";
-import { cleanJson, cleanText } from "./text.js";
-
-/** Long values are cut rather than rejected: a shortened error report beats a lost one. */
-const text = (maxLength: number) => z.string().transform((value) => cleanText(value.slice(0, maxLength)));
+import { cleanJson, cutText as text } from "./text.js";
 
 const label = (maxLength: number) =>
   text(maxLength)

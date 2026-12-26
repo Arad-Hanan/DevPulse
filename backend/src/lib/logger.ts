@@ -3,5 +3,5 @@ import { env } from "../config/env.js";
 
 export const logger = pino({
   level: env.NODE_ENV === "test" ? "silent" : "info",
-  redact: ["req.headers.cookie", 'req.headers["x-api-key"]', 'res.headers["set-cookie"]'],
+  redact: ["req.headers.cookie", "req.headers.authorization", 'req.headers["x-api-key"]', 'res.headers["set-cookie"]'],
 });

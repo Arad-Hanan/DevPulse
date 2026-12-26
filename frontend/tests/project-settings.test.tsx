@@ -23,6 +23,7 @@ beforeEach(() => {
     "GET /api/projects": { body: [project, other] },
     [`GET ${url}`]: { body: project },
     [`GET ${url}/alerts`]: { body: [] },
+    [`GET ${url}/source-maps`]: { body: { token: null, files: 0, releases: 0, bytes: 0, maxBytes: 200_000_000, retentionDays: 90 } },
     [`GET ${url}/issues?limit=1`]: { body: { items: [], nextCursor: null } },
     [`GET ${url}/issues?status=UNRESOLVED`]: { body: { items: [], nextCursor: null } },
   };

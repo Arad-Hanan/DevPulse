@@ -2,6 +2,7 @@
 export const API_URL = "http://127.0.0.1:3105";
 export const DASHBOARD_URL = "http://localhost:5183";
 export const DEMO_PORT = 5184;
+export const BUILT_DEMO_PORT = 5185;
 
 export const backendEnv = {
   NODE_ENV: "development",
