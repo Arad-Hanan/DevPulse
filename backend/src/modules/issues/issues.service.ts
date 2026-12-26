@@ -42,10 +42,14 @@ export async function listIssues(
   return { ...page, items: page.items.map(toIssue) };
 }
 
+/** Anyone with the public API key can send new names, and no one can choose from thousands. */
+const MAX_ENVIRONMENTS = 100;
+
 export async function listEnvironments(ownerId: string, projectId: unknown): Promise<string[]> {
   const project = await getOwnedProject(ownerId, projectId);
   const rows = await prisma.$queryRaw<{ name: string }[]>`
-    SELECT DISTINCT name FROM "Issue", unnest("environments") AS name WHERE "projectId" = ${project.id}::uuid`;
+    SELECT DISTINCT name FROM "Issue", unnest("environments") AS name WHERE "projectId" = ${project.id}::uuid
+    ORDER BY name LIMIT ${MAX_ENVIRONMENTS}`;
   // Sorted here because the order in PostgreSQL depends on how the database was created.
   return rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, "en"));
 }
