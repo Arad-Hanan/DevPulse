@@ -84,7 +84,7 @@ This starts PostgreSQL, Redis, the API, the worker and a web server (Caddy), whi
 Browsers send the session cookie only over HTTPS. Chromium makes an exception for `http://localhost` and `http://127.0.0.1`. With any other `http://` address, logging in does not work. There are two ways to add HTTPS:
 
 - **The included web server does it.** Point a domain at the machine and open ports 80 and 443. In `.env`, set `DASHBOARD_URL=https://devpulse.example.com` and remove the `#` from the two `COMPOSE_` lines. Caddy then gets the certificate from a public authority by itself and renews it. This was tested with `https://localhost`, for which Caddy makes its own certificate, but not yet with a public domain.
-- **Your own proxy does it** and passes everything on to port 8080. Set `DASHBOARD_URL` to the public address and `TRUSTED_PROXIES` to the address of the proxy. The proxy must add the visitor's address to `X-Forwarded-For`, and allow requests of 30 MB for source maps (nginx: `client_max_body_size 30m`).
+- **Your own proxy does it** and passes everything on to port 8080. Set `DASHBOARD_URL` to the public address and `TRUSTED_PROXIES` to the address of the proxy, or rate limits treat all visitors as one. A proxy on the same machine has the address that this command prints: `docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' devpulse-production_default`. The proxy must add the visitor's address to `X-Forwarded-For`, and allow requests of 30 MB for source maps (nginx: `client_max_body_size 30m`).
 
 After a change in `.env`, run `docker compose up -d`.
 
@@ -118,15 +118,17 @@ The images also run on a hosting service with its own PostgreSQL and Redis. `doc
 | `devpulse-migrate` | the default. Run it once before each new version | `DATABASE_URL` |
 | `devpulse-app` | the default, for the API on port 3000 | `DATABASE_URL`, `REDIS_URL`, `DASHBOARD_URL`, `TRUST_PROXY_HOPS=1` |
 | `devpulse-app` | `node dist/worker.js` | `DATABASE_URL`, `REDIS_URL`, `DASHBOARD_URL` |
-| `devpulse-web` | the default, on port 8080 | `API_ADDRESS` such as `api:3000`, and `TRUSTED_PROXIES` for the proxy of the service |
+| `devpulse-web` | the default, on port 8080 | `API_ADDRESS` such as `api:3000`, and `TRUSTED_PROXIES` with the addresses of the service's own proxy, or `private_ranges` if they are not known |
 
 - Only `devpulse-web` may be public. With `TRUST_PROXY_HOPS=1` the API believes the visitor's address that this image passes on.
+- With `private_ranges`, a visitor whose own address is private can get around the rate limits per address. Public visitors cannot.
+- `?sslmode=verify-full` at the end of `DATABASE_URL` turns on TLS. If the certificate is from a private authority, `NODE_EXTRA_CA_CERTS` must name a file with the authority's certificate.
 - Redis must not evict keys (`maxmemory-policy noeviction`) and must keep its data over a restart (`appendonly yes`), or accepted events are lost.
 - Give each container at least 10 seconds to stop.
 
 ### Restarts
 
-An event that was accepted with status 202 is not lost when the API, the worker or Redis restarts or crashes. During a restart of the API, requests wait for up to 10 seconds. After a crash of the worker, the events it was working on are saved about a minute later.
+An event that was accepted with status 202 is not lost when the API, the worker or Redis restarts or crashes. During a restart of the API, requests wait for up to 10 seconds. After a crash of the worker, the events it was working on are saved after about a minute.
 
 ## Tests
 
