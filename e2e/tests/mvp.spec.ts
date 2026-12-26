@@ -33,20 +33,13 @@ test("an error travels from the demo app to the dashboard, gets resolved, and re
   await openDemoApp(app, apiKey);
   const variableError = app.locator('button[data-case="variable"]');
   const issue = page.getByRole("row", { name: /Order \d+ was not found/ });
-  const refresh = page.getByRole("button", { name: "Refresh" });
 
   await variableError.click();
-  await expect(async () => {
-    await refresh.click();
-    await expect(issue).toHaveCount(1, { timeout: 500 });
-  }).toPass();
+  await expect(issue).toHaveCount(1);
 
   // A different order number is still the same bug.
   await variableError.click();
-  await expect(async () => {
-    await refresh.click();
-    await expect(issue.getByRole("cell", { name: "2", exact: true })).toBeVisible({ timeout: 500 });
-  }).toPass();
+  await expect(issue.getByRole("cell", { name: "2", exact: true })).toBeVisible();
   await expect(issue).toHaveCount(1);
 
   await issue.getByRole("link").click();
@@ -55,14 +48,18 @@ test("an error travels from the demo app to the dashboard, gets resolved, and re
   await expect(page.getByText("secret")).toHaveCount(0);
   await expect(page.getByRole("listitem")).toHaveCount(2);
 
+  // A new event appears in the list without replacing the one being read.
+  const reading = page.getByRole("heading", { name: /^Occurrence at/ });
+  const before = await reading.innerText();
+  await variableError.click();
+  await expect(page.getByRole("listitem")).toHaveCount(3);
+  await expect(reading).toHaveText(before);
+
   await page.getByRole("button", { name: "Resolve" }).click();
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
   await page.getByRole("link", { name: "Issues" }).click();
   await expect(page.getByText("No unresolved issues.")).toBeVisible();
 
   await variableError.click();
-  await expect(async () => {
-    await refresh.click();
-    await expect(issue.getByRole("cell", { name: "3", exact: true })).toBeVisible({ timeout: 500 });
-  }).toPass();
+  await expect(issue.getByRole("cell", { name: "4", exact: true })).toBeVisible();
 });

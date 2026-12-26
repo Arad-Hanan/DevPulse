@@ -7,6 +7,7 @@ import { Time } from "../components/Time.js";
 import { EventDetails } from "../features/issues/EventDetails.js";
 import { StatusActions } from "../features/issues/StatusActions.js";
 import { STATUS_LABELS } from "../features/issues/status.js";
+import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 import { fullTime } from "../lib/time.js";
 
 export function IssuePage() {
@@ -14,6 +15,7 @@ export function IssuePage() {
   const issue = useIssue(issueId);
   const events = useEvents(issueId);
   const [selectedId, setSelectedId] = useState<string>();
+  useLiveUpdates(projectId);
   const back = { to: `/projects/${projectId}`, label: "Issues" };
 
   if (issue.isPending) return <p className="loading">Loading issue…</p>;
@@ -26,6 +28,8 @@ export function IssuePage() {
   }
 
   const items = events.data?.pages.flatMap((page) => page.items) ?? [];
+  // Stay on the event being read when newer ones arrive.
+  if (selectedId === undefined && items[0]) setSelectedId(items[0].id);
   const selected = items.find((event) => event.id === selectedId) ?? items[0];
   return (
     <Page title={issue.data.title} back={back} actions={<StatusActions issue={issue.data} />}>
@@ -68,7 +72,7 @@ export function IssuePage() {
             ))}
           </ul>
           {events.hasNextPage && (
-            <button type="button" onClick={() => events.fetchNextPage()} disabled={events.isFetching}>
+            <button type="button" onClick={() => events.fetchNextPage()} disabled={events.isFetchingNextPage}>
               Load more
             </button>
           )}

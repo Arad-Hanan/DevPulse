@@ -28,6 +28,7 @@ function fakeServer(replies: Record<string, Reply>) {
 }
 
 function open(path: string) {
+  vi.stubGlobal("EventSource", class { close() {} });
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[path]}>

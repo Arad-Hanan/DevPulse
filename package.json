@@ -13,6 +13,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev": "concurrently -k -n api,worker,web \"npm run dev -w backend\" \"npm run dev:worker -w backend\" \"npm run dev -w frontend\"",
+    "demo": "npm run dev -w examples/demo-app",
+    "predev": "npm run build:packages",
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -22,5 +25,8 @@
     "build:packages": "npm run build -w packages/shared -w packages/sdk",
     "pretest:e2e": "npm run build:packages",
     "test:e2e": "npm run test:e2e -w e2e"
+  },
+  "devDependencies": {
+    "concurrently": "10.1.0"
   }
 }

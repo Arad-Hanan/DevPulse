@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
+import { closeLiveStreams } from "./realtime/live-streams.js";
 
 const app = createApp({
   healthChecks: {
@@ -28,6 +29,7 @@ function shutdown() {
     await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
     process.exit(0);
   });
+  void closeLiveStreams();
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
