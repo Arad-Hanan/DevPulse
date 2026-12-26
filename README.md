@@ -51,6 +51,7 @@ To monitor another app, see the [SDK documentation](packages/sdk/README.md).
 The tests need the services running. They use their own databases.
 
 ```sh
+npm run lint
 npm run typecheck
 npm test
 npx playwright install chromium            # once, for the browser test
