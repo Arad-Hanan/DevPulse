@@ -12,7 +12,8 @@ const schema = z.object({
     .max(500)
     .transform((url) => url.replace(/\/+$/, ""))
     .optional(),
-  ALERTS_ALLOW_PRIVATE_ADDRESSES: z.stringbool().default(process.env.NODE_ENV !== "production"),
+  // Off when NODE_ENV is missing, because a server without it may well be a public one.
+  ALERTS_ALLOW_PRIVATE_ADDRESSES: z.stringbool().default(["development", "test"].includes(process.env.NODE_ENV ?? "")),
 });
 
 const result = schema.safeParse(process.env);

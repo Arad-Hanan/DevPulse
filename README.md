@@ -46,6 +46,20 @@ Open the dashboard at http://localhost:5173, register and create a project.
 
 To monitor another app, see the [SDK documentation](packages/sdk/README.md).
 
+## Alerts
+
+A project's settings page (`/projects/<id>/settings`) can hold up to 10 webhooks. Each is called when an issue is new, or when a resolved issue returns. The address of a Slack or Discord webhook works as it is.
+
+Other receivers get a JSON body with `reason`, `project`, `issue` and `url`, and these headers:
+
+| Header | Content |
+| --- | --- |
+| `X-DevPulse-Signature` | `sha256=` and the HMAC-SHA256, in hex, of the timestamp header, a dot and the raw body. The key is the webhook's signing secret |
+| `X-DevPulse-Timestamp` | When the request was signed, in seconds since 1970 |
+| `X-DevPulse-Delivery` | Id of the alert. A receiver can get the same alert twice, with the same id |
+
+A failed alert is tried 6 times over about two and a half hours. Two optional settings are described in `backend/.env.example`: `DASHBOARD_URL` adds links to alerts, and `ALERTS_ALLOW_PRIVATE_ADDRESSES` decides whether alerts may call addresses inside your own network.
+
 ## Tests
 
 The tests need the services running. They use their own databases.
