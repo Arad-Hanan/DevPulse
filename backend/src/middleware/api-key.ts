@@ -7,6 +7,7 @@ import { redis } from "../lib/redis.js";
 /** What the ingest API needs to know about a project. */
 interface KeyProject {
   id: string;
+  ownerId: string;
   allowedOrigins: string[];
 }
 
@@ -21,7 +22,7 @@ declare global {
 const CACHE_SECONDS = 60;
 const TICKET_SECONDS = 10;
 const CHANGED = "changed";
-const cacheKey = (apiKey: string) => `key-project:${apiKey}`;
+const cacheKey = (apiKey: string) => `key-owner:${apiKey}`;
 
 const REPLACE_TICKET = `
 if redis.call("GET", KEYS[1]) == ARGV[1] then redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3]) end`;
@@ -39,7 +40,7 @@ async function findProject(apiKey: string): Promise<KeyProject | null> {
 
   const ticket = randomUUID();
   const mayStore = !cached && (await redis.set(key, ticket, "EX", TICKET_SECONDS, "NX"));
-  const project = await prisma.project.findUnique({ where: { apiKey }, select: { id: true, allowedOrigins: true } });
+  const project = await prisma.project.findUnique({ where: { apiKey }, select: { id: true, ownerId: true, allowedOrigins: true } });
   if (project && mayStore) await redis.eval(REPLACE_TICKET, 1, key, ticket, JSON.stringify(project), CACHE_SECONDS);
   return project;
 }

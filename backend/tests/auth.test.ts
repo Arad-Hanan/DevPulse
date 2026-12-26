@@ -1,5 +1,6 @@
 import request from "supertest";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "../src/config/env.js";
 import { prisma } from "../src/lib/prisma.js";
 import { redis } from "../src/lib/redis.js";
 import { app, closeConnections, loggedInAgent, uniqueEmail } from "./helpers.js";
@@ -74,7 +75,9 @@ describe("authentication", () => {
 describe("projects", () => {
   it("requires login", async () => {
     expect((await request(app).get("/api/projects")).status).toBe(401);
-    expect((await request(app).post("/api/projects").send({ name: "x" })).status).toBe(401);
+    const res = await request(app).post("/api/projects").send({ name: "x" });
+    expect(res.status).toBe(401);
+    expect(res.headers).toMatchObject({ "cache-control": "no-store", "x-content-type-options": "nosniff" });
   });
 
   it("creates a project with its own API key", async () => {
@@ -94,5 +97,27 @@ describe("projects", () => {
     expect((await stranger.get(`/api/projects/${project.id}`)).status).toBe(404);
     expect((await stranger.get("/api/projects")).body).toEqual([]);
     expect((await stranger.get("/api/projects/not-a-uuid")).status).toBe(404);
+  });
+});
+
+describe("limits for new accounts and projects", () => {
+  it("allows 20 projects, also when they are created at once", async () => {
+    const agent = await loggedInAgent();
+    const results = await Promise.all(Array.from({ length: 22 }, () => agent.post("/api/projects").send({ name: "Shop" })));
+    expect(results.filter(({ status }) => status === 201)).toHaveLength(20);
+    expect(results.filter(({ status }) => status === 403)).toHaveLength(2);
+    await agent.delete(`/api/projects/${results.find(({ status }) => status === 201)!.body.id}`);
+    expect((await agent.post("/api/projects").send({ name: "Shop" })).status).toBe(201);
+  });
+
+  it("can be closed for new accounts, while others still log in", async () => {
+    const user = { email: uniqueEmail(), password: "correct-horse" };
+    await request(app).post("/api/auth/register").send(user);
+    const setting = vi.spyOn(env, "ALLOW_REGISTRATION", "get").mockReturnValue(false);
+    const res = await request(app).post("/api/auth/register").send({ ...user, email: uniqueEmail() });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("registration_closed");
+    expect((await request(app).post("/api/auth/login").send(user)).status).toBe(200);
+    setting.mockRestore();
   });
 });

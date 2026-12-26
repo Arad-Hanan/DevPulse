@@ -1,10 +1,9 @@
-import { parentPort } from "node:worker_threads";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decodedMappings, encodedMappings, FlattenMap, TraceMap, traceSegment } from "@jridgewell/trace-mapping";
 import { findFunctions, functionAt, type FunctionLines } from "./functions.ts";
 
 /**
- * Runs in a thread of its own, because a large map takes several hundred milliseconds and a hostile one may take all
+ * Runs in a process of its own, because a large map takes several hundred milliseconds and a hostile one may take all
  * the memory it can get. Node.js loads this file directly, also as TypeScript, so its imports need real file names.
  */
 
@@ -157,14 +156,14 @@ function locate(content: Uint8Array, positions: Position[]): MapResult {
   return { originals };
 }
 
-parentPort!.on("message", (task: MapTask) => {
+process.on("message", (task: MapTask) => {
   let result: MapResult;
   try {
     result = task.type === "read" ? read(task.bytes) : locate(task.content, task.positions);
   } catch (err) {
-    // Anything else ends the thread and is reported there.
+    // Anything else ends the process and is reported there.
     if (!(err instanceof Problem)) throw err;
     result = { problem: err.message };
   }
-  parentPort!.postMessage(result);
+  process.send!(result);
 });

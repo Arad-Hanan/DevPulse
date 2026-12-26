@@ -2,7 +2,7 @@ import type { EventStack } from "@devpulse/shared";
 import { z } from "zod";
 import { HttpError, notFound } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
-import { locate } from "./map-thread.js";
+import { locate } from "./map-process.js";
 import { filePath, looksMinified, parseFrame, type Frame } from "./stack.js";
 
 // Stacks come from strangers, and each file can take a large map to read.
@@ -15,7 +15,7 @@ const running = new Map<string, Promise<unknown>>();
 
 /** The stack trace of an event with the original files, lines and functions. */
 export async function translateEvent(ownerId: string, issueId: unknown, eventId: unknown): Promise<EventStack> {
-  // One at a time for each user, so that nobody can keep the thread that all users share for themselves.
+  // One at a time for each user, so that nobody can keep the process that all users share for themselves.
   const previous = running.get(ownerId);
   const current = (async () => {
     await previous?.catch(() => {});

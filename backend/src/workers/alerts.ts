@@ -11,7 +11,7 @@ import type { RunningWorkers } from "./index.js";
 const MINUTE_MS = 60_000;
 /** Alerts that one worker sends at the same time, at most one for each rule. */
 const MAX_ACTIVE = 50;
-/** So that one user's slow receivers cannot take all places. Also fewer than Node's 4 threads for name lookups. */
+/** So that one user's slow receivers cannot take all places. */
 const MAX_ACTIVE_PER_OWNER = 3;
 /** A receiver that keeps asking to wait is only listened to for so long. */
 const MAX_WAIT_HOURS = 24;

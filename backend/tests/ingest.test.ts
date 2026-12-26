@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "../src/config/env.js";
 import { LIVE_CHANNEL } from "../src/lib/live.js";
 import { prisma } from "../src/lib/prisma.js";
 import { redis } from "../src/lib/redis.js";
@@ -31,6 +32,20 @@ const report = (body: object | string, apiKey = project.apiKey) =>
 const queuedJob = async (id: string) => (await getEventQueue().getJob(id))!;
 
 describe("POST /api/ingest/events", () => {
+  it("limits what all projects of one account send in a day", async () => {
+    vi.spyOn(env, "INGEST_DAILY_MB", "get").mockReturnValue(0.005);
+    const second = await prisma.project.create({ data: { name: "Blog", apiKey: `dp_${randomUUID()}`, ownerId: project.ownerId } });
+    const stranger = await prisma.project.create({
+      data: { name: "Shop", apiKey: `dp_${randomUUID()}`, owner: { create: { email: uniqueEmail(), passwordHash: "x" } } },
+    });
+    const message = "x".repeat(1_900);
+    expect((await report({ message })).status).toBe(202);
+    const refused = await report({ message }, second.apiKey);
+    expect(refused.status).toBe(429);
+    expect(refused.headers["retry-after"]).toBe("3600");
+    expect((await report({ message }, stranger.apiKey)).status).toBe(202);
+  });
+
   it("queues the event without saving it", async () => {
     const time = new Date(Date.now() - 60_000).toISOString();
     const inOtherZone = new Date(Date.parse(time) + 2 * 60 * 60_000).toISOString().replace("Z", "+02:00");

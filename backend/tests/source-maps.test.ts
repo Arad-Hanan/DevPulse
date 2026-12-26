@@ -4,7 +4,7 @@ import { encodedMappings, TraceMap, type SourceMapSegment } from "@jridgewell/tr
 import { eventStackSchema, sourceMapSettingsSchema } from "@devpulse/shared";
 import { symbols } from "pino";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../src/lib/logger.js";
 import { prisma } from "../src/lib/prisma.js";
 import { MAX_PROJECT_BYTES } from "../src/modules/source-maps/source-maps.service.js";
@@ -25,6 +25,10 @@ beforeEach(async () => {
   project = (await owner.post("/api/projects").send({ name: "Shop" })).body;
   settings = `/api/projects/${project.id}/source-maps`;
   token = await createToken();
+});
+// One user can have only a limited number of projects.
+afterEach(async () => {
+  await prisma.project.deleteMany({ where: { id: project.id } });
 });
 afterAll(closeConnections);
 
@@ -241,6 +245,13 @@ describe("PUT /api/source-maps", () => {
     expect((await readSettings()).files).toBe(0);
   });
 
+  it("survives a map that takes more memory than it may", async () => {
+    const res = await upload(gzipSync(`[${'{"30":{"30":0}},'.repeat(1_750_000)}0]`)).set("Content-Encoding", "gzip");
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe("The source map is too complex to read");
+    expect((await upload()).status).toBe(204);
+  }, 30_000);
+
   it("rejects an empty body, and more than 30 MB also when compressed", async () => {
     expect((await upload("")).status).toBe(400);
     const res = await upload(gzipSync(Buffer.alloc(31 * 1024 * 1024))).set("Content-Encoding", "gzip");
@@ -375,9 +386,9 @@ describe("GET /api/issues/:issueId/events/:eventId/stack", () => {
   });
 });
 
-describe("a map that ends the thread", () => {
+describe("a map that ends the process", () => {
   it("fails alone, and the next one is read", async () => {
-    // Content that cannot be decompressed ends the thread, as running out of memory would.
+    // Content that cannot be decompressed ends the process, as running out of memory would.
     await upload();
     await prisma.sourceMap.updateMany({ where: { projectId: project.id }, data: { content: new Uint8Array(randomBytes(50)) } });
     const stack = await createEvent(`    at ${URL}:1:11`);
