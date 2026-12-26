@@ -60,6 +60,9 @@ describe("project and alert settings", () => {
     expect(parse("https://shop.example.com:443")).toBe("https://shop.example.com");
     expect(parse("http://localhost:80")).toBe("http://localhost");
     expect(parse("http://localhost:5174")).toBe("http://localhost:5174");
+    expect(parse("https://my_shop.example.com")).toBe("https://my_shop.example.com");
+    expect(parse("https://münchen.de")).toBe("https://xn--mnchen-3ya.de");
+    expect(parse("http://127.1")).toBe("http://127.0.0.1");
     expect(parse("http://[::1]:5174")).toBe("http://[::1]:5174");
     for (const bad of ["shop.example.com", "https://shop.example.com/cart", "https://*.example.com", "ftp://a.com", "https://a@b.com", "null", "http://:80"]) {
       expect({ bad, parsed: parse(bad) }).toEqual({ bad, parsed: undefined });

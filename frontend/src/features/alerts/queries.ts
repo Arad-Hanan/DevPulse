@@ -32,10 +32,25 @@ export const useCreateAlertRule = (projectId: string) =>
     request(alertRuleSchema, alertsPath(projectId), { method: "POST", body }),
   );
 
-export const useUpdateAlertRule = (projectId: string, ruleId: string) =>
-  useAlertChange(projectId, (body: UpdateAlertRuleInput) =>
-    request(alertRuleSchema, `${alertsPath(projectId)}/${ruleId}`, { method: "PATCH", body }),
-  );
+/** Shows the change at once, also when another one is still being saved. */
+export function useUpdateAlertRule(projectId: string, ruleId: string) {
+  const client = useQueryClient();
+  const queryKey = alertsKey(projectId);
+  const mutationKey = ["update-alert", projectId];
+  return useMutation({
+    mutationKey,
+    mutationFn: (body: UpdateAlertRuleInput) =>
+      request(alertRuleSchema, `${alertsPath(projectId)}/${ruleId}`, { method: "PATCH", body }),
+    onMutate: async (change) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<AlertRule[]>(queryKey, (rules) =>
+        rules?.map((rule) => (rule.id === ruleId ? ({ ...rule, ...change } as AlertRule) : rule)),
+      );
+    },
+    // Only after the last change, or the list would bring back the old value of one that is still on its way.
+    onSettled: () => (client.isMutating({ mutationKey }) === 1 ? client.invalidateQueries({ queryKey }) : undefined),
+  });
+}
 
 export const useDeleteAlertRule = (projectId: string) =>
   useAlertChange(projectId, (rule: AlertRule) => requestNothing(`${alertsPath(projectId)}/${rule.id}`, "DELETE"));

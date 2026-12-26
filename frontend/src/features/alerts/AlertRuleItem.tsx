@@ -19,12 +19,11 @@ export function AlertRuleItem({ projectId, rule, deleting, onDelete }: AlertRule
   const test = useTestAlertRule(projectId, rule.id);
   const [showSecret, setShowSecret] = useState(false);
   const secretId = useId();
-  // Shows a change at once. The boxes stay enabled meanwhile, because disabling one takes the focus away from it.
-  const shown = update.isPending ? { ...rule, ...update.variables } : rule;
 
+  // The boxes stay enabled while saving, because disabling one takes the focus away from it.
   const checkbox = (name: "enabled" | "onNew" | "onReturned", label: string) => (
     <label className="check">
-      <input type="checkbox" checked={shown[name]} onChange={(event) => update.mutate({ [name]: event.target.checked })} />
+      <input type="checkbox" checked={rule[name]} onChange={(event) => update.mutate({ [name]: event.target.checked })} />
       {label}
     </label>
   );

@@ -110,6 +110,6 @@ export async function testAlertRule(ownerId: string, projectId: unknown, ruleId:
   if (!rule) throw notFound("Alert");
   const deliveryId = randomUUID();
   const body = alertBody({ deliveryId, reason: rule.onNew ? "NEW" : "RETURNED", project: rule.project, issue: null });
-  const error = await sendWebhook({ url: rule.url, secret: rule.secret, deliveryId, body });
-  return { ok: error === null, error };
+  const failure = await sendWebhook({ url: rule.url, secret: rule.secret, deliveryId, body });
+  return { ok: !failure, error: failure?.message ?? null };
 }

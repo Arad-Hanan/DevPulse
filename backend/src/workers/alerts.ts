@@ -5,12 +5,16 @@ import { prisma } from "../lib/prisma.js";
 import { redis } from "../lib/redis.js";
 import { TURNED_OFF } from "../modules/alerts/alerts.service.js";
 import { alertBody } from "../modules/alerts/message.js";
-import { sendWebhook } from "../modules/alerts/webhook.js";
+import { sendWebhook, type WebhookFailure } from "../modules/alerts/webhook.js";
 import type { RunningWorkers } from "./index.js";
 
 const MINUTE_MS = 60_000;
-/** Rules that one worker serves at the same time. Each rule sends one alert after the other. */
-const MAX_ACTIVE_RULES = 50;
+/** Alerts that one worker sends at the same time, at most one for each rule. */
+const MAX_ACTIVE = 50;
+/** So that one user's slow receivers cannot take all places. Also fewer than Node's 4 threads for name lookups. */
+const MAX_ACTIVE_PER_OWNER = 3;
+/** A receiver that keeps asking to wait is only listened to for so long. */
+const MAX_WAIT_HOURS = 24;
 const CLEAN_BATCH = 1_000;
 
 const defaults = {
@@ -21,7 +25,8 @@ const defaults = {
   leaseMs: MINUTE_MS,
   /** An alert has one attempt more than there are delays. */
   retryDelaysMs: [10_000, MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS, 120 * MINUTE_MS],
-  maxPerMinute: 30,
+  /** Time between two alerts of one rule. Slack accepts about one a second. */
+  gapMs: 2_000,
   /** Moves this worker into the future, so that tests can have alerts that no other worker sees yet. */
   clockOffsetMs: 0,
 };
@@ -32,17 +37,15 @@ const after = (ms: number) => Prisma.sql`now() + ${ms}::float8 * interval '1 mil
 
 /** Sends the alerts that wait in AlertDelivery. Any number of workers can run this at the same time. */
 export function startAlerts(options: AlertOptions = {}): RunningWorkers {
-  const { pollMs, errorPauseMs, cleanIntervalMs, leaseMs, retryDelaysMs, maxPerMinute, clockOffsetMs } = {
+  const { pollMs, errorPauseMs, cleanIntervalMs, leaseMs, retryDelaysMs, gapMs, clockOffsetMs } = {
     ...defaults,
     ...options,
   };
   const stop = new AbortController();
-  const active = new Map<string, Promise<void>>();
-  /** Rules that have used up a minute, with the number of that minute. */
-  const limited = new Map<string, number>();
+  const active = new Map<string, { ownerId: string; done: Promise<void> }>();
+  /** Rules that have to wait before their next alert, with the end of the wait. */
+  const waiting = new Map<string, number>();
   let nextCleanAt = 0;
-
-  const currentMinute = () => Math.floor(Date.now() / MINUTE_MS);
 
   async function runUntilStopped() {
     while (!stop.signal.aborted) {
@@ -62,45 +65,53 @@ export function startAlerts(options: AlertOptions = {}): RunningWorkers {
   }
 
   async function startDueRules() {
-    for (const [ruleId, minute] of limited) if (minute !== currentMinute()) limited.delete(ruleId);
-    const free = MAX_ACTIVE_RULES - active.size;
-    if (free === 0) return;
-    const due = await prisma.$queryRaw<{ ruleId: string }[]>`
-      SELECT DISTINCT "ruleId" FROM "AlertDelivery"
-      WHERE status = 'PENDING' AND "nextAttemptAt" <= ${after(clockOffsetMs)}
-        AND "ruleId" <> ALL(${[...active.keys(), ...limited.keys()]}::uuid[])
-      LIMIT ${free}`;
-    for (const { ruleId } of due) {
-      active.set(
-        ruleId,
-        sendDueAlerts(ruleId)
-          .catch(async (err) => {
-            logger.error({ err, ruleId }, "Could not process the alerts of a rule, trying again soon");
-            await pause(errorPauseMs, stop.signal);
-          })
-          .finally(() => active.delete(ruleId)),
-      );
+    for (const [ruleId, end] of waiting) if (end <= performance.now()) waiting.delete(ruleId);
+    const activeOf = (ownerId: string) => [...active.values()].filter((rule) => rule.ownerId === ownerId).length;
+    const busyOwners = [...new Set(Array.from(active.values(), ({ ownerId }) => ownerId))].filter(
+      (ownerId) => activeOf(ownerId) >= MAX_ACTIVE_PER_OWNER,
+    );
+    // Every owner's first rule comes before anyone's second, however long the others have been waiting.
+    const due = await prisma.$queryRaw<{ ruleId: string; ownerId: string }[]>`
+      SELECT "ruleId", "ownerId" FROM (
+        SELECT "ruleId", since, "ownerId", row_number() OVER (PARTITION BY "ownerId" ORDER BY since) AS place FROM (
+          SELECT "ruleId", min("nextAttemptAt") AS since FROM "AlertDelivery"
+          WHERE status = 'PENDING' AND "nextAttemptAt" <= ${after(clockOffsetMs)}
+            AND "ruleId" <> ALL(${[...active.keys(), ...waiting.keys()]}::uuid[])
+          GROUP BY "ruleId"
+        ) AS due
+        JOIN "AlertRule" AS rule ON rule.id = due."ruleId"
+        JOIN "Project" AS project ON project.id = rule."projectId"
+        WHERE "ownerId" <> ALL(${busyOwners}::uuid[])
+      ) AS places
+      WHERE place <= ${MAX_ACTIVE_PER_OWNER}
+      ORDER BY place, since LIMIT ${MAX_ACTIVE}`;
+    for (const { ruleId, ownerId } of due) {
+      if (active.size >= MAX_ACTIVE) return;
+      if (activeOf(ownerId) >= MAX_ACTIVE_PER_OWNER) continue;
+      const done = sendNextAlert(ruleId)
+        .catch((err) => {
+          logger.error({ err, ruleId }, "Could not process an alert, trying again soon");
+          waiting.set(ruleId, performance.now() + errorPauseMs);
+        })
+        .finally(() => active.delete(ruleId));
+      active.set(ruleId, { ownerId, done });
     }
   }
 
-  async function sendDueAlerts(ruleId: string) {
-    while (!stop.signal.aborted) {
-      const minute = currentMinute();
-      const key = `alerts:sent:${ruleId}:${minute}`;
-      // Counted in Redis, because all workers share the limit.
-      const [[, sent] = []] = (await redis.multi().incr(key).pexpire(key, 2 * MINUTE_MS).exec()) ?? [];
-      if (Number(sent) > maxPerMinute) {
-        limited.set(ruleId, minute);
-        return;
-      }
+  const waitKey = (ruleId: string) => `alerts:wait:${ruleId}`;
+
+  /** Sends one alert and then gives its place away, so that a rule with many alerts does not keep it. */
+  async function sendNextAlert(ruleId: string) {
+    // In Redis, because all workers share the gap between the alerts of a rule.
+    if (await redis.set(waitKey(ruleId), "", "PX", gapMs, "NX")) {
       const claimed = await claim(ruleId);
-      if (!claimed) {
-        await redis.decr(key);
-        return;
-      }
-      await deliver(claimed);
+      if (claimed) await deliver(claimed);
     }
+    const left = await redis.pttl(waitKey(ruleId));
+    if (left > 0) waiting.set(ruleId, performance.now() + left);
   }
+
+  const wait = (ruleId: string, ms: number) => redis.set(waitKey(ruleId), "", "PX", ms);
 
   /** Counts the attempt before it is made, so that an alert which crashes its worker is not tried forever. */
   async function claim(ruleId: string): Promise<Claim | undefined> {
@@ -126,15 +137,19 @@ export function startAlerts(options: AlertOptions = {}): RunningWorkers {
     });
     // Deleted, or turned off since the claim.
     if (delivery?.status !== "PENDING") return;
-    const { id, reason, issue, rule } = delivery;
+    const { id, reason, issue, rule, createdAt } = delivery;
     if (!rule.enabled) return recordFailure(claimed, TURNED_OFF, undefined);
     if (claimed.attempts > retryDelaysMs.length + 1) {
       return recordFailure(claimed, "Sending was interrupted too many times", undefined);
     }
 
     const body = alertBody({ deliveryId: id, reason, project: rule.project, issue });
-    const error = await sendWebhook({ url: rule.url, secret: rule.secret, deliveryId: id, body });
-    if (error !== null) return recordFailure(claimed, error, retryDelaysMs[claimed.attempts - 1]);
+    const failure = await sendWebhook({ url: rule.url, secret: rule.secret, deliveryId: id, body });
+    if (failure?.retryAfterMs !== undefined) {
+      await wait(rule.id, failure.retryAfterMs);
+      if (Date.now() - createdAt.getTime() < MAX_WAIT_HOURS * 60 * MINUTE_MS) return postpone(claimed, failure);
+    }
+    if (failure) return recordFailure(claimed, failure.message, retryDelaysMs[claimed.attempts - 1]);
     // Recorded whatever happened to the row meanwhile, because the alert did arrive.
     await prisma.alertDelivery.updateMany({
       where: { id },
@@ -152,12 +167,20 @@ export function startAlerts(options: AlertOptions = {}): RunningWorkers {
       WHERE id = ${id}::uuid AND attempts = ${attempts} AND status = 'PENDING'`;
   }
 
+  /** Being asked to wait is not a failed attempt. */
+  async function postpone({ id, attempts }: Claim, { message, retryAfterMs }: WebhookFailure) {
+    await prisma.$executeRaw`
+      UPDATE "AlertDelivery" SET
+        "lastError" = ${message}, attempts = attempts - 1, "nextAttemptAt" = ${after(clockOffsetMs + (retryAfterMs ?? 0))}
+      WHERE id = ${id}::uuid AND attempts = ${attempts} AND status = 'PENDING'`;
+  }
+
   const stopped = runUntilStopped();
   return {
     close: async () => {
       stop.abort();
       await stopped;
-      await Promise.all(active.values());
+      await Promise.all(Array.from(active.values(), ({ done }) => done));
     },
   };
 }
