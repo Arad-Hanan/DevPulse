@@ -157,6 +157,22 @@ describe("the whole pipeline", () => {
     );
   }, 30_000);
 
+  it("counts an event once when the client sends it again, before and after it was saved", async () => {
+    const id = randomUUID();
+    const saved = async () => {
+      await waitFor(async () => expect(await (await queuedJob(id))?.getState()).toBe("completed"));
+      return prisma.issue.findMany({ where: { projectId: project.id }, select: { count: true } });
+    };
+    const responses = await Promise.all([1, 2, 3].map(() => report({ id, message: "boom" })));
+    expect(responses.map((res) => [res.status, res.body])).toEqual([1, 2, 3].map(() => [202, { id }]));
+    expect(await saved()).toEqual([{ count: 1 }]);
+
+    // Much later the queue no longer knows the job, and only the saved event shows that it is a repetition.
+    await (await queuedJob(id)).remove();
+    expect((await report({ id, message: "boom" })).status).toBe(202);
+    expect(await saved()).toEqual([{ count: 1 }]);
+  }, 30_000);
+
   it("retries a job after a database failure", async () => {
     const job = newJob();
     vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(new Error("Database is down"));

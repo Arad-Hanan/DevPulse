@@ -72,10 +72,11 @@ function onUncaught(error: unknown): void {
   void flush().then(() => {
     // Raising the error again without the SDK's handlers lets Node.js print it and exit in its own way.
     // Not as a rejection, because some --unhandled-rejections modes would only warn about it.
-    removeHandlers();
-    // Other monitors have seen this error already.
-    process.removeAllListeners("uncaughtExceptionMonitor");
     setImmediate(() => {
+      // Removed only now, or another error could get in between and be printed instead.
+      removeHandlers();
+      // Other monitors have seen this error already.
+      process.removeAllListeners("uncaughtExceptionMonitor");
       throw error; // The app's own error, raised again by the DevPulse SDK after reporting it.
     });
   });

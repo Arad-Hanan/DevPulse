@@ -5,6 +5,8 @@ import { cleanJson, cleanText } from "./text.js";
 const text = (maxLength: number) => z.string().transform((value) => cleanText(value.slice(0, maxLength)));
 
 export const ingestEventSchema = z.object({
+  /** Chosen by the client and repeated when it sends the event again, so that the event is counted once. */
+  id: z.uuid().optional(),
   type: text(200).default("Error"),
   message: text(2_000),
   stackTrace: text(50_000).optional(),

@@ -11,11 +11,11 @@ import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { hideUserNames } from "../src/scrub.js";
 
-const PORT = 3104;
 const received = new Map<string, string[]>();
 let directory: string;
 let sdkUrl: string;
 let server: Server;
+let port: number;
 let closedPort: number;
 let runs = 0;
 
@@ -42,8 +42,9 @@ beforeAll(async () => {
     if (behaviour === "silent") return;
     response.writeHead(behaviour === "refuses" ? 401 : behaviour === "busy" ? 503 : 202).end("{}");
   });
-  server.listen(PORT);
+  server.listen(0);
   await new Promise((resolve, reject) => server.once("listening", resolve).once("error", reject));
+  port = (server.address() as AddressInfo).port;
 }, 60_000);
 
 afterAll(async () => {
@@ -72,7 +73,7 @@ interface Run {
 function run(code: string, { behaviour = "accepts", flags = [], withoutInit }: RunOptions = {}): Promise<Run> {
   const id = String(++runs);
   const script = join(directory, `app-${id}.mjs`);
-  const endpoint = behaviour === "down" ? `http://localhost:${closedPort}` : `http://localhost:${PORT}/${behaviour}/${id}`;
+  const endpoint = behaviour === "down" ? `http://localhost:${closedPort}` : `http://localhost:${port}/${behaviour}/${id}`;
   writeFileSync(
     script,
     `import { captureException, flush, init } from ${JSON.stringify(sdkUrl)};
@@ -114,7 +115,7 @@ test.concurrent("reports an uncaught exception, prints it and exits with code 1"
 
 test.concurrent("sends nothing that identifies the machine by default", async () => {
   const { bodies, events } = await run("captureException(new Error('x')); await flush();");
-  expect(Object.keys(JSON.parse(bodies[0]!)).sort()).toEqual(["message", "payload", "stackTrace", "timestamp", "type"]);
+  expect(Object.keys(JSON.parse(bodies[0]!)).sort()).toEqual(["id", "message", "payload", "stackTrace", "timestamp", "type"]);
   expect(Object.keys(events[0]!.payload!)).toEqual(["runtime"]);
   expect(JSON.stringify(events[0]!.payload)).not.toContain(hostname());
 });

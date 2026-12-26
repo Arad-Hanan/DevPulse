@@ -532,6 +532,10 @@ test("gives up on a request without an answer after 30 seconds and retries it", 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(sent(0).id).toEqual(expect.any(String));
+  expect(sent(1).id).toBe(sent(0).id);
+  sdk.captureException(new Error("x"));
+  expect(sent(2).id).not.toBe(sent(0).id);
 });
 
 test("a repeated init keeps waiting events", async () => {

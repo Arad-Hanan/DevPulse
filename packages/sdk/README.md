@@ -167,7 +167,7 @@ An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the dat
 | Sent | Not sent |
 | --- | --- |
 | Error type, message and stack trace, including `cause` | Cookies, local storage and session storage |
-| Time of the error | Query strings and fragments in stack trace URLs |
+| Time of the error, and a random id for each event | Query strings and fragments in stack trace URLs |
 | The data you pass to `captureException` | Page content and form values |
 | Browser: page URL without query string and fragment | Host name, environment variables and process arguments |
 | Browser: user agent | |
@@ -205,7 +205,7 @@ Anyone who opens your browser app can see the API key. It only permits sending e
 - At most 60 events, or 2 MB, wait or are being sent. When that is full, **new events are dropped** and the oldest are kept, because the first errors are usually closest to the cause.
 - Waiting events are only kept in memory. They are lost when the page or process ends.
 - When a page is hidden or closed, waiting events get one more attempt. Browsers allow 64 KB in total for this, and events beyond that may be lost. There is no such attempt during a `Retry-After` wait.
-- An event can arrive twice if the server received it but its answer was lost.
+- An event that is sent again because the server's answer was lost is counted once.
 
 ## Good to know
 

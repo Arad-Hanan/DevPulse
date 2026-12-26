@@ -2,8 +2,9 @@ import type { IngestResponse } from "@devpulse/shared";
 import express, { Router, type RequestHandler } from "express";
 import { currentProjectId, requireApiKey } from "../../middleware/api-key.js";
 import { rateLimit } from "../../middleware/rate-limit.js";
+import { enqueueEvent } from "../../queue/event-queue.js";
 import { orUnavailable, stepOrUnavailable } from "./availability.js";
-import { parseEvent, queueEvent } from "./ingest.service.js";
+import { parseEvent } from "./ingest.service.js";
 
 /** Any website may report errors. No cookies are involved, so credentials stay off. */
 const allowAnyOrigin: RequestHandler = (req, res, next) => {
@@ -46,8 +47,8 @@ ingestRoutes.post(
   stepOrUnavailable(perProject),
   express.json({ limit: "256kb" }),
   async (req, res) => {
-    const event = parseEvent(req.body);
-    const id = await orUnavailable(queueEvent(currentProjectId(req), event));
+    const { id, event } = parseEvent(req.body);
+    await orUnavailable(enqueueEvent({ id, projectId: currentProjectId(req), event }));
     res.status(202).json({ id } satisfies IngestResponse);
   },
 );

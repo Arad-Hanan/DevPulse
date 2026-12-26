@@ -93,10 +93,12 @@ export function createClient(platform: Platform): Client {
     if (!event) return;
     throttle.count(key);
 
-    let body = JSON.stringify(event);
+    // Not part of what beforeSend sees, because changing it would break the detection of repeated events.
+    const id = createId();
+    let body = JSON.stringify({ ...event, id });
     let bytes = byteLength(body);
     if (bytes > MAX_BODY_BYTES) {
-      body = JSON.stringify({ ...event, stackTrace: event.stackTrace?.slice(0, 10_000), payload: undefined });
+      body = JSON.stringify({ ...event, id, stackTrace: event.stackTrace?.slice(0, 10_000), payload: undefined });
       bytes = byteLength(body);
     }
     transport?.send(body, bytes);
@@ -178,6 +180,15 @@ function toContract(event: unknown, originalTimestamp: string): IngestEventInput
 
 function toRecord(json: Json): Record<string, Json> {
   return typeof json === "object" && json !== null && !Array.isArray(json) ? json : { value: json };
+}
+
+/** A random UUID. crypto.randomUUID is missing on pages without HTTPS. */
+function createId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
 
 function byteLength(text: string): number {

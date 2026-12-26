@@ -1,24 +1,17 @@
 import { randomUUIDv7 } from "node:crypto";
 import { ingestEventSchema } from "@devpulse/shared";
 import { HttpError } from "../../lib/http-error.js";
-import { enqueueEvent, type EventJob } from "../../queue/event-queue.js";
+import type { EventJob } from "../../queue/event-queue.js";
 
-export function parseEvent(body: unknown): EventJob["event"] {
+export function parseEvent(body: unknown): Pick<EventJob, "id" | "event"> {
   try {
-    const event = ingestEventSchema.parse(body);
-    return { ...event, timestamp: eventTime(event.timestamp) };
+    const { id = randomUUIDv7(), ...event } = ingestEventSchema.parse(body);
+    return { id, event: { ...event, timestamp: eventTime(event.timestamp) } };
   } catch (err) {
     // A payload with thousands of nested levels overflows the stack during validation.
     if (err instanceof RangeError) throw new HttpError(400, "invalid_request", "The payload is nested too deeply");
     throw err;
   }
-}
-
-/** Returns the id the event will have once the worker saves it. */
-export async function queueEvent(projectId: string, event: EventJob["event"]): Promise<string> {
-  const id = randomUUIDv7();
-  await enqueueEvent({ id, projectId, event });
-  return id;
 }
 
 /** The reported time, or now when it is missing, in the future, before 1970 or not a real date. */
