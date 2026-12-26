@@ -1,5 +1,6 @@
 import express from "express";
 import { pinoHttp } from "pino-http";
+import { env } from "./config/env.js";
 import { runHealthChecks, type HealthChecks } from "./lib/health.js";
 import { logger } from "./lib/logger.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
@@ -17,6 +18,7 @@ import { streamRoutes } from "./realtime/stream.routes.js";
 export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
   app.use(pinoHttp({ logger }));
 
   app.get("/health", async (_req, res) => {

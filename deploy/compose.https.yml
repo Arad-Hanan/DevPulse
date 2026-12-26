@@ -1,0 +1,10 @@
+# Added to compose.yml when Caddy itself should provide HTTPS. See "Deployment" in README.md.
+services:
+  web:
+    environment:
+      # Caddy gets and renews a certificate for the name in this address.
+      SITE_ADDRESS: "${DASHBOARD_URL:?Set it in deploy/.env}"
+    ports: !override
+      - "${HTTP_PORT:-80}:8080"
+      - "${HTTPS_PORT:-443}:8443"
+      - "${HTTPS_PORT:-443}:8443/udp"

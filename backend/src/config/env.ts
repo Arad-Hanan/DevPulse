@@ -4,6 +4,8 @@ import { z } from "zod";
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // How many proxies stand in front of the API. Only the addresses that these add to X-Forwarded-For are believed.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),
   EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
