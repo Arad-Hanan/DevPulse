@@ -1,0 +1,13 @@
+{
+  "name": "devpulse",
+  "private": true,
+  "type": "module",
+  "workspaces": ["backend", "packages/*"],
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "services:up": "docker compose up -d --wait",
+    "services:down": "docker compose down",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  }
+}
