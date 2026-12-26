@@ -41,7 +41,14 @@ test("an error travels from the demo app to the dashboard, gets resolved, and re
   await expect(issue.getByRole("cell", { name: "2", exact: true })).toBeVisible();
   await expect(issue).toHaveCount(1);
 
+  const search = page.getByLabel("Search issues by title");
+  await search.fill("nothing like this");
+  await expect(page.getByText("No unresolved issues match")).toBeVisible();
+  await search.fill("NOT FOUND");
+  await expect(issue).toHaveCount(1);
+
   await issue.getByRole("link").click();
+  await expect(page.getByText("2 in the last 24 hours")).toBeVisible();
   await expect(page.locator("pre").first()).toContainText("main.ts");
   await expect(page.getByText(`http://localhost:${DEMO_PORT}/`, { exact: true })).toBeVisible();
   await expect(page.getByText("secret")).toHaveCount(0);

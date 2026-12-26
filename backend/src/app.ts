@@ -9,6 +9,7 @@ import { issueEventRoutes } from "./modules/events/events.routes.js";
 import { ingestRoutes } from "./modules/ingest/ingest.routes.js";
 import { issueRoutes, projectIssueRoutes } from "./modules/issues/issues.routes.js";
 import { projectRoutes } from "./modules/projects/projects.routes.js";
+import { issueStatsRoutes, projectStatsRoutes } from "./modules/stats/stats.routes.js";
 import { streamRoutes } from "./realtime/stream.routes.js";
 
 export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
@@ -28,9 +29,11 @@ export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
   app.use("/api/auth", authRoutes);
   app.use("/api/projects", requireUser, projectRoutes);
   app.use("/api/projects/:projectId/issues", requireUser, projectIssueRoutes);
+  app.use("/api/projects/:projectId/stats", requireUser, projectStatsRoutes);
   app.use("/api/projects/:projectId/stream", requireUser, streamRoutes);
   app.use("/api/issues", requireUser, issueRoutes);
   app.use("/api/issues/:issueId/events", requireUser, issueEventRoutes);
+  app.use("/api/issues/:issueId/stats", requireUser, issueStatsRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

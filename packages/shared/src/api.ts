@@ -64,7 +64,11 @@ export const issueSchema = z.object({
 });
 export type Issue = z.infer<typeof issueSchema>;
 
-export const issueListQuerySchema = pageQuerySchema.extend({ status: issueStatusSchema.optional() });
+export const issueListQuerySchema = pageQuerySchema.extend({
+  status: issueStatusSchema.optional(),
+  /** Text to find anywhere in the title. */
+  search: z.string().trim().max(200).optional(),
+});
 export type IssueListQuery = z.input<typeof issueListQuerySchema>;
 
 export const issuePageSchema = pageOf(issueSchema);
@@ -89,6 +93,33 @@ export type Event = z.infer<typeof eventSchema>;
 
 export const eventPageSchema = pageOf(eventSchema);
 export type EventPage = z.infer<typeof eventPageSchema>;
+
+// Statistics
+
+export const statsPeriodSchema = z.enum(["24h", "7d", "30d"]);
+export type StatsPeriod = z.infer<typeof statsPeriodSchema>;
+
+/** A named zone such as "Asia/Jerusalem". Offsets are refused, because PostgreSQL reads their sign the other way round. */
+const timeZoneSchema = z.string().max(64).refine((name) => {
+  try {
+    return /^[A-Za-z]/.test(name) && Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
+  } catch {
+    return false;
+  }
+}, "Unknown time zone");
+
+export const statsQuerySchema = z.object({
+  period: statsPeriodSchema.default("24h"),
+  timeZone: timeZoneSchema.default("UTC"),
+});
+
+export const eventStatsSchema = z.object({
+  /** One per hour for "24h" and one per day otherwise, oldest first. */
+  buckets: z.array(z.object({ start: z.iso.datetime(), count: z.number().int() })),
+  /** Older events are deleted, so counts before that are incomplete. */
+  retentionDays: z.number().int(),
+});
+export type EventStats = z.infer<typeof eventStatsSchema>;
 
 // Live updates
 

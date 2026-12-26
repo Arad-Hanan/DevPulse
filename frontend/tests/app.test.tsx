@@ -21,6 +21,7 @@ function fakeServer(replies: Record<string, Reply>) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const call = `${init?.method ?? "GET"} ${url}`;
     calls.push(call);
+    if (url.includes("/stats?")) return Response.json({ buckets: [{ start: time, count: 3 }], retentionDays: 30 });
     const reply = replies[call] ?? { status: 404, body: { error: { code: "not_found", message: `No reply for ${call}` } } };
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
   });
@@ -88,6 +89,25 @@ describe("dashboard", () => {
     await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
     expect(await screen.findByText("No resolved issues.")).toBeTruthy();
     expect(calls).toContain(`GET ${list}?status=RESOLVED`);
+  });
+
+  it("searches after a pause in typing and keeps the text when the filter changes", async () => {
+    const list = `/api/projects/${projectId}/issues`;
+    const empty = { body: { items: [], nextCursor: null } };
+    const calls = fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/projects/${projectId}`]: { body: project },
+      [`GET ${list}?limit=1`]: { body: { items: [issue], nextCursor: null } },
+      [`GET ${list}?status=UNRESOLVED`]: { body: { items: [issue], nextCursor: null } },
+      [`GET ${list}?status=UNRESOLVED&search=cart`]: empty,
+      [`GET ${list}?status=RESOLVED&search=cart`]: empty,
+    });
+    open(`/projects/${projectId}`);
+    await userEvent.type(await screen.findByLabelText("Search issues by title"), "cart");
+    expect(await screen.findByText("No unresolved issues match “cart”.")).toBeTruthy();
+    expect(calls.filter((call) => call.includes("search="))).toEqual([`GET ${list}?status=UNRESOLVED&search=cart`]);
+    await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
+    expect(await screen.findByText("No resolved issues match “cart”.")).toBeTruthy();
   });
 
   it("shows how to connect an app until the first error arrives", async () => {
