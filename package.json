@@ -2,12 +2,20 @@
   "name": "devpulse",
   "private": true,
   "type": "module",
-  "workspaces": ["backend", "packages/*"],
-  "engines": { "node": ">=24" },
+  "workspaces": [
+    "backend",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
+    "build:shared": "npm run build -w packages/shared",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "pretypecheck": "npm run build:shared",
+    "pretest": "npm run build:shared"
   }
 }
