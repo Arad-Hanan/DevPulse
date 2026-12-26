@@ -12,8 +12,13 @@ import { STATUS_LABELS } from "../features/issues/status.js";
 import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 import { fullTime } from "../lib/time.js";
 
+/** The key resets the page's state when the address changes to another issue. */
 export function IssuePage() {
   const { projectId = "", issueId = "" } = useParams();
+  return <IssueContent key={issueId} projectId={projectId} issueId={issueId} />;
+}
+
+function IssueContent({ projectId, issueId }: { projectId: string; issueId: string }) {
   const issue = useIssue(issueId);
   const events = useEvents(issueId);
   const [selected, setSelected] = useState<Event>();

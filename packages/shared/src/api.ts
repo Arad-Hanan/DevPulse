@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cleanText } from "./text.js";
 
 export const apiErrorSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
@@ -90,8 +91,8 @@ export type Issue = z.infer<typeof issueSchema>;
 export const issueListQuerySchema = pageQuerySchema.extend({
   status: issueStatusSchema.optional(),
   /** Text to find anywhere in the title. */
-  search: z.string().trim().max(200).optional(),
-  environment: z.string().max(100).optional(),
+  search: z.string().max(200).transform((value) => cleanText(value).trim()).optional(),
+  environment: z.string().max(100).transform(cleanText).optional(),
 });
 export type IssueListQuery = z.input<typeof issueListQuerySchema>;
 

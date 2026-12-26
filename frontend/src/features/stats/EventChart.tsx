@@ -14,7 +14,7 @@ export function EventChart({ buckets, period }: { buckets: EventStats["buckets"]
   const spoken = selected ?? buckets[latest]!;
 
   function onKeyDown(event: KeyboardEvent) {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -Infinity, End: Infinity }[event.key];
     if (step === undefined) return;
     event.preventDefault();
     setActive((index = latest) => Math.min(Math.max(index + step, 0), latest));

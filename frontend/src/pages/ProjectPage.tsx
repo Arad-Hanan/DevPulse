@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useHasIssues, useIssues, useProject } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
@@ -14,8 +14,13 @@ import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 
 const BACK = { to: "/projects", label: "Projects" };
 
+/** The key resets the page's state when the address changes to another project. */
 export function ProjectPage() {
   const { projectId = "" } = useParams();
+  return <ProjectContent key={projectId} projectId={projectId} />;
+}
+
+function ProjectContent({ projectId }: { projectId: string }) {
   const [params, setParams] = useSearchParams();
   const filter = parseFilter(params.get("status"));
   const search = params.get("search") ?? "";
@@ -37,6 +42,10 @@ export function ProjectPage() {
   const issues = useIssues(projectId, filter === "ALL" ? undefined : filter, search);
 
   const anyIssue = useHasIssues(projectId);
+  const items = issues.data?.pages.flatMap((page) => page.items) ?? [];
+  // Remembered, so that the chart stays when a filter or a search then finds nothing.
+  const [hasIssues, setHasIssues] = useState(false);
+  if (!hasIssues && (anyIssue.data || items.length > 0)) setHasIssues(true);
 
   if (project.isPending || anyIssue.isPending) return <p className="loading">Loading project…</p>;
   if (project.isError) {
@@ -47,7 +56,6 @@ export function ProjectPage() {
     );
   }
 
-  const items = issues.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <Page
       title={project.data.name}
@@ -55,7 +63,7 @@ export function ProjectPage() {
       actions={<LiveStatus connected={connected} />}
     >
       <ConnectApp project={project.data} defaultOpen={anyIssue.data === false} />
-      {(anyIssue.data || items.length > 0) && <EventStatsPanel source="projects" id={projectId} />}
+      {hasIssues && <EventStatsPanel source="projects" id={projectId} />}
       <div className="list-controls">
         <StatusFilter current={filter} />
         <IssueSearch value={search} onChange={setSearch} />

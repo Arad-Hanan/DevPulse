@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../src/App.js";
 import { timeAgo } from "../src/lib/time.js";
@@ -31,14 +31,20 @@ function fakeServer(replies: Record<string, Reply>) {
 function open(path: string) {
   vi.stubGlobal("EventSource", class { close() {} });
   const client = createQueryClient();
+  let navigate: NavigateFunction;
+  const Navigator = () => {
+    navigate = useNavigate();
+    return null;
+  };
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
+        <Navigator />
         <AppRoutes />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return client;
+  return Object.assign(client, { go: (to: string | number) => act(() => navigate(to as string)) });
 }
 
 afterEach(() => {
@@ -108,6 +114,42 @@ describe("dashboard", () => {
     expect(calls.filter((call) => call.includes("search="))).toEqual([`GET ${list}?status=UNRESOLVED&search=cart`]);
     await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
     expect(await screen.findByText("No resolved issues match “cart”.")).toBeTruthy();
+  });
+
+  it("shows the right occurrence after going back from another issue", async () => {
+    const other = issueId.replace(/2$/, "3");
+    const event = (id: string, message: string) => ({ id, issueId: id, message, stackTrace: null, browser: null, url: null, payload: null, environment: null, release: null, timestamp: time });
+    fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/issues/${issueId}`]: { body: issue },
+      [`GET /api/issues/${issueId}/events`]: { body: { items: [event(issueId, "first")], nextCursor: null } },
+      [`GET /api/issues/${other}`]: { body: { ...issue, id: other } },
+      [`GET /api/issues/${other}/events`]: { body: { items: [event(other, "second")], nextCursor: null } },
+    });
+    const go = open(`/projects/${projectId}/issues/${issueId}`).go;
+    expect(await screen.findByText("first", { selector: "dd" })).toBeTruthy();
+    go(`/projects/${projectId}/issues/${other}`);
+    expect(await screen.findByText("second", { selector: "dd" })).toBeTruthy();
+    go(-1);
+    expect(await screen.findByText("first", { selector: "dd" })).toBeTruthy();
+    expect(screen.queryByText("second", { selector: "dd" })).toBeNull();
+  });
+
+  it("keeps the chart of a new project when a filter finds nothing", async () => {
+    const list = `/api/projects/${projectId}/issues`;
+    const empty = { body: { items: [], nextCursor: null } };
+    fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/projects/${projectId}`]: { body: project },
+      [`GET ${list}?limit=1`]: empty,
+      [`GET ${list}?status=UNRESOLVED`]: { body: { items: [issue], nextCursor: null } },
+      [`GET ${list}?status=RESOLVED`]: empty,
+    });
+    open(`/projects/${projectId}`);
+    await userEvent.click(await screen.findByRole("button", { name: "7 days" }));
+    await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
+    expect(await screen.findByText("No resolved issues.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows how to connect an app until the first error arrives", async () => {
