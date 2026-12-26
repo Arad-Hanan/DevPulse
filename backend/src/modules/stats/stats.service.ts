@@ -2,6 +2,7 @@ import type { EventStats, StatsPeriod } from "@devpulse/shared";
 import { env } from "../../config/env.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
+import { createSharedWork } from "../../lib/shared-work.js";
 import { getOwnedIssue } from "../issues/issues.service.js";
 import { getOwnedProject } from "../projects/projects.service.js";
 
@@ -11,6 +12,10 @@ const PERIODS = {
   "30d": { unit: "day", count: 30 },
 } as const;
 
+/** In a very large project a chart takes seconds. Without a limit, charts would use all database connections. */
+const MAX_CHARTS_AT_ONCE = 3;
+const shareChart = createSharedWork(MAX_CHARTS_AT_ONCE);
+
 interface StatsOptions {
   period: StatsPeriod;
   timeZone: string;
@@ -19,19 +24,25 @@ interface StatsOptions {
 
 export async function getIssueStats(ownerId: string, issueId: unknown, options: StatsOptions): Promise<EventStats> {
   const issue = await getOwnedIssue(ownerId, issueId);
-  return countEvents(Prisma.sql`"issueId" = ${issue.id}::uuid`, options);
+  return countEvents(issue.id, Prisma.sql`"issueId" = ${issue.id}::uuid`, options);
 }
 
 export async function getProjectStats(ownerId: string, projectId: unknown, options: StatsOptions): Promise<EventStats> {
   const project = await getOwnedProject(ownerId, projectId);
   return countEvents(
+    project.id,
     Prisma.sql`"issueId" IN (SELECT id FROM "Issue" WHERE "projectId" = ${project.id}::uuid)`,
     options,
   );
 }
 
+function countEvents(id: string, filter: Prisma.Sql, options: StatsOptions): Promise<EventStats> {
+  const key = JSON.stringify([id, options.period, options.timeZone, options.now]);
+  return shareChart(key, () => queryCounts(filter, options));
+}
+
 /** Counts per hour or per day, with zero for the empty ones. The last one is the current, unfinished hour or day. */
-async function countEvents(filter: Prisma.Sql, { period, timeZone, now = new Date() }: StatsOptions): Promise<EventStats> {
+async function queryCounts(filter: Prisma.Sql, { period, timeZone, now = new Date() }: StatsOptions): Promise<EventStats> {
   const { unit, count } = PERIODS[period];
   // Days start at the reader's midnight. Hours are cut in UTC, where no hour repeats when clocks change.
   const zone = unit === "day" ? timeZone : "UTC";
