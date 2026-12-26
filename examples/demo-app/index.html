@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DevPulse demo app</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>DevPulse demo app</h1>
+      <p>Each button produces one kind of error. The SDK reports it to <code id="endpoint"></code>.</p>
+
+      <p id="missing-key" class="warning" role="alert" hidden>
+        The API key is missing, so nothing can be reported. Copy <code>.env.example</code> to <code>.env</code> in
+        <code>examples/demo-app</code>, set <code>VITE_DEVPULSE_API_KEY</code>, and restart the dev server.
+      </p>
+
+      <ul>
+        <li>
+          <button type="button" data-case="uncaught" aria-describedby="about-uncaught">Uncaught TypeError</button>
+          <span id="about-uncaught">Reads a property of undefined.</span>
+        </li>
+        <li>
+          <button type="button" data-case="rejection" aria-describedby="about-rejection">Unhandled rejection</button>
+          <span id="about-rejection">Rejects a promise that nobody handles.</span>
+        </li>
+        <li>
+          <button type="button" data-case="caught" aria-describedby="about-caught">Caught error</button>
+          <span id="about-caught">Caught by the app and reported with extra data.</span>
+        </li>
+        <li>
+          <button type="button" data-case="variable" aria-describedby="about-variable">Variable message</button>
+          <span id="about-variable">A new number each time. Expect one issue for all of them.</span>
+        </li>
+        <li>
+          <button type="button" data-case="burst" aria-describedby="about-burst">Burst of 20</button>
+          <span id="about-burst">20 identical errors. Expect one issue with 20 events.</span>
+        </li>
+      </ul>
+
+      <p id="status" role="status"></p>
+    </main>
+  </body>
+</html>
