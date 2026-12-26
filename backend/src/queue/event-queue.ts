@@ -9,7 +9,7 @@ export const EVENT_QUEUE = "events";
 export interface EventJob {
   id: string;
   projectId: string;
-  event: Omit<IngestEvent, "timestamp"> & { timestamp: string };
+  event: Omit<IngestEvent, "id" | "timestamp"> & { timestamp: string };
 }
 
 /** 1s, 2s, 4s... up to a minute, so saving resumes soon after the database is back. */

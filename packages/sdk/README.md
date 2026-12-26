@@ -1,6 +1,11 @@
 # @devpulse/sdk
 
-Reports errors from a browser app to DevPulse. It has no runtime dependencies.
+Reports errors from browser and Node.js apps to DevPulse. It has no runtime dependencies.
+
+| Import | For |
+| --- | --- |
+| `@devpulse/sdk` | Browsers |
+| `@devpulse/sdk/node` | Node.js 24.16 or later |
 
 ## Install
 
@@ -20,7 +25,7 @@ npm install ../DevPulse/devpulse-sdk-0.1.0.tgz
 
 Adjust the path to where the repository is.
 
-## Usage
+## Browser
 
 Call `init` once, as early as possible:
 
@@ -33,7 +38,7 @@ init({
 });
 ```
 
-From then on, uncaught errors and unhandled promise rejections are reported. Calling `init` again replaces the options.
+From then on, uncaught errors and unhandled promise rejections are reported. Calling `init` again replaces the options and does not add the handlers twice, so React strict mode and hot reload are fine.
 
 Report an error that your code catches with `captureException`. The optional second argument is an object with details that help you debug it:
 
@@ -72,27 +77,141 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 }
 ```
 
-## What is collected
+## Node.js
+
+Call `init` before the rest of your app starts:
+
+```ts
+import { init } from "@devpulse/sdk/node";
+
+init({
+  apiKey: process.env.DEVPULSE_API_KEY!,
+  endpoint: "https://devpulse.example.com",
+});
+```
+
+`captureException` works as in the browser.
+
+### Express
+
+Express handles errors in routes itself, so report them in an error handler. Add it after all routes:
+
+```ts
+import { captureException } from "@devpulse/sdk/node";
+import type { ErrorRequestHandler } from "express";
+
+const reportErrors: ErrorRequestHandler = (error, req, res, next) => {
+  captureException(error, { method: req.method, path: req.path });
+  next(error);
+};
+
+app.use(reportErrors);
+```
+
+### Scripts and serverless functions
+
+The SDK never keeps a process alive for an event that is still on its way. Wait for delivery with `flush` before a script ends, before `process.exit()`, and before a serverless function returns:
+
+```ts
+import { captureException, flush } from "@devpulse/sdk/node";
+
+try {
+  await importOrders();
+} catch (error) {
+  captureException(error);
+  process.exitCode = 1;
+}
+await flush(2_000);
+```
+
+`flush(timeoutMs)` tries to deliver all events now and waits until that is done, but at most `timeoutMs` (default 2000). It returns earlier when the server is unavailable and the next attempt would come too late. It never rejects.
+
+### Uncaught exceptions and unhandled rejections
+
+- An uncaught exception is reported, and the process ends as it would without the SDK: Node.js prints the error and exits with code 1. This is delayed by up to 2 seconds for delivery. Your other code keeps running during that time. The source line that Node.js prints above the error is one of the SDK, but the stack trace is the original one.
+- If there is another `uncaughtException` handler, from you or another library, the error is reported and the rest is up to that handler. Call `await flush()` in it before `process.exit()`.
+- An unhandled rejection is reported when Node.js raises it as an uncaught exception, which is the default. It is not reported if you have your own `unhandledRejection` handler, or with `--unhandled-rejections=warn`, `warn-with-error-codes` or `none`. Call `captureException` in your own handler in these cases.
+
+## Options
+
+| Option | Required | Description |
+| --- | --- | --- |
+| `apiKey` | Yes | The project's API key |
+| `endpoint` | Yes | Base URL of the DevPulse server |
+| `beforeSend` | No | Changes or drops events before they are sent |
+
+### beforeSend
+
+Receives each event and returns it, changed or not, or `null` to drop it:
+
+```ts
+init({
+  apiKey: "your-project-api-key",
+  endpoint: "https://devpulse.example.com",
+  beforeSend(event) {
+    if (event.message.includes("extension context invalidated")) return null;
+    return { ...event, message: event.message.replace(/\S+@\S+/g, "[email]") };
+  },
+});
+```
+
+An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the data passed to `captureException`), and in browsers `browser` and `url`. The message is usually repeated in `stackTrace`, so change both to remove something from it.
+
+- It runs after the removal of secrets described below. What it returns is not checked for secrets again.
+- It must be synchronous. A promise counts as a failure.
+- If it throws or returns anything but an event or `null`, **the event is dropped**, because the hook may have been about to remove something private. The console shows one warning.
+- Dropped events do not count towards the limits.
+
+## What is sent
 
 | Sent | Not sent |
 | --- | --- |
 | Error type, message and stack trace, including `cause` | Cookies, local storage and session storage |
-| Page URL without query string and fragment | Query strings and fragments in stack trace URLs |
-| Browser user agent | Page content and form values |
-| Time of the error | |
-| The data you pass to `captureException` | |
+| Time of the error, and a random id for each event | Query strings and fragments in stack trace URLs |
+| The data you pass to `captureException` | Page content and form values |
+| Browser: page URL without query string and fragment | Host name, environment variables and process arguments |
+| Browser: user agent | |
+| Node.js: version, platform and architecture, as `runtime` in the payload | |
 
-Error messages and the data you pass are sent as they are, so keep secrets and personal data out of them. Long values are shortened.
+### Removed by default
+
+These are replaced with `[Removed]`:
+
+- In the data you pass: values whose key names a secret, at any depth. Examples are `password`, `accessToken`, `client_secret`, `Authorization`, `cookie`, `x-api-key`, `privateKey`, `credentials` and `jwt`. Whole words are compared, so `tokenCount` and `author` stay. So do `true`, `false` and `null`, and numbers under a plural such as `totalTokens`.
+- In URLs, also inside messages and stack traces: `user:password@`, and parameters with such a name or named `key`, `sig` or `signature`.
+
+In Node.js, the user name in `/home/name`, `/Users/name` and `C:\Users\name` is replaced with `~` in all of these texts. The rest of the path stays, because DevPulse uses it to group errors. The same error on two developers' machines therefore still belongs to one issue if the rest of the path is the same.
+
+### Not removed
+
+- Other secrets in error messages, such as `Invalid token abc123`
+- Secrets inside ordinary text, such as a JSON string or a request body
+- Secrets under a key that does not name them, such as `value` or `sessionId`
+- Personal data, such as names and email addresses
+- Paths outside the home folders above
+
+Keep these out of messages and data, or remove them with `beforeSend`. Long values are shortened.
 
 ## The API key is public
 
-Anyone who opens your app can see the API key. It only permits sending events to your project, not reading anything.
+Anyone who opens your browser app can see the API key. It only permits sending events to your project, not reading anything.
+
+## Delivery
+
+- An event is retried after a network failure, a response of 429 or 5xx, or 30 seconds without an answer. The original time of the error is kept.
+- The first retry comes after 5 to 7.5 seconds. The delay doubles up to 60 to 90 seconds. A longer `Retry-After` from the server is respected.
+- An event is given up after 8 attempts. Other refusals, such as 400, 401 and 413, are never retried.
+- While the server is unavailable, one request at a time checks whether it is back. New errors wait.
+- At most 60 events, or 2 MB, wait or are being sent. When that is full, **new events are dropped** and the oldest are kept, because the first errors are usually closest to the cause.
+- Waiting events are only kept in memory. They are lost when the page or process ends.
+- When a page is hidden or closed, waiting events get one more attempt. Browsers allow 64 KB in total for this, and events beyond that may be lost. There is no such attempt during a `Retry-After` wait.
+- An event that is sent again because the server's answer was lost is counted once.
 
 ## Good to know
 
 - The SDK does not throw and does not change your own error handling.
-- Events that cannot be delivered are dropped. After a failed request, sending pauses for at least 5 seconds.
-- At most 20 identical errors and 60 errors in total are sent per page and minute, so an error in a loop does not use up the project's quota.
+- At most 20 identical errors and 60 errors in total are sent per page or process and minute, so an error in a loop does not use up the project's quota.
 - "ResizeObserver loop" notices are ignored. Browsers raise them during normal operation.
-- At most 30 requests are open at a time. Further events are dropped until one finishes.
+- At most 30 requests are open at a time.
 - For scripts from another origin, browsers hide the details and report only "Script error.". Load them with `crossorigin="anonymous"` and CORS headers to get the full error.
+- In Node.js, a server that does not even accept or refuse the connection, for example behind a firewall, can delay the end of a process by about 10 seconds. The built-in `fetch` cannot let go of a connection at that stage. Uncaught exceptions are not affected.
