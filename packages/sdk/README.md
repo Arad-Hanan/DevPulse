@@ -9,7 +9,7 @@ Reports errors from browser and Node.js apps to DevPulse. It has no runtime depe
 
 ## Install
 
-The package is not on npm yet. Build it in the DevPulse repository:
+The package is not on npm yet. Build it in the root folder of the DevPulse repository:
 
 ```sh
 npm install
@@ -17,13 +17,18 @@ npm run build:packages
 npm pack -w packages/sdk
 ```
 
-This creates `devpulse-sdk-0.1.0.tgz` in the repository's root folder. Install that file in your app:
+This creates `devpulse-sdk-0.1.0.tgz` there. Install that file in your app:
 
 ```sh
 npm install ../DevPulse/devpulse-sdk-0.1.0.tgz
 ```
 
 Adjust the path to where the repository is.
+
+- **In a team or a build system**, others do not have this file. Copy it into your app, for example to `vendor/`, install it with `npm install ./vendor/devpulse-sdk-0.1.0.tgz`, and commit it.
+- **To update the SDK**, build the file again and run the same `npm install` command with the file again. The version in the name may still be the same.
+
+New to DevPulse? [Getting started](../../docs/getting-started.md) goes through every step up to the first error in the dashboard. To report events without this SDK, see the [API](../../docs/api.md#report-an-event).
 
 ## Browser
 
