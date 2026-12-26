@@ -78,6 +78,7 @@ describe("dashboard", () => {
     const calls = fakeServer({
       "GET /api/auth/me": { body: user },
       [`GET /api/projects/${projectId}`]: { body: project },
+      [`GET ${list}?limit=1`]: { body: { items: [issue], nextCursor: null } },
       [`GET ${list}?status=UNRESOLVED`]: { body: { items: [issue], nextCursor: null } },
       [`GET ${list}?status=RESOLVED`]: { body: { items: [], nextCursor: null } },
     });
@@ -87,6 +88,19 @@ describe("dashboard", () => {
     await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
     expect(await screen.findByText("No resolved issues.")).toBeTruthy();
     expect(calls).toContain(`GET ${list}?status=RESOLVED`);
+  });
+
+  it("shows how to connect an app until the first error arrives", async () => {
+    const list = `/api/projects/${projectId}/issues`;
+    const empty = { body: { items: [], nextCursor: null } };
+    fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/projects/${projectId}`]: { body: project },
+      [`GET ${list}?limit=1`]: empty,
+      [`GET ${list}?status=UNRESOLVED`]: empty,
+    });
+    open(`/projects/${projectId}`);
+    expect((await screen.findByText("Connect an app")).closest("details")!.open).toBe(true);
   });
 
   it("returns to the login page when the session expires", async () => {

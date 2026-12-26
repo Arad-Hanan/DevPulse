@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { publishIssueChanged } from "../lib/live.js";
 import { logger } from "../lib/logger.js";
 import { EVENT_QUEUE, retryDelay, type EventJob } from "../queue/event-queue.js";
+import { startRetention } from "./retention.js";
 import { saveEvent } from "./save-event.js";
 
 export interface RunningWorkers {
@@ -37,9 +38,11 @@ export function startWorkers(): RunningWorkers {
     logger.error({ err, eventId: job?.id, attempt: job?.attemptsMade }, "Could not save an event"),
   );
 
+  const retention = startRetention();
+
   return {
     close: async () => {
-      await worker.close();
+      await Promise.all([worker.close(), retention.close()]);
       connection.disconnect();
     },
   };

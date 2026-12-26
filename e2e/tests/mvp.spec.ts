@@ -9,7 +9,7 @@ test.afterEach(() => demo?.close());
 async function openDemoApp(page: Page, apiKey: string) {
   process.env.VITE_DEVPULSE_API_KEY = apiKey;
   process.env.VITE_DEVPULSE_ENDPOINT = API_URL;
-  demo = await createServer({ root: "../examples/demo-app", server: { port: DEMO_PORT, strictPort: true }, logLevel: "error" });
+  demo = await createServer({ root: "../examples/demo-app", cacheDir: "../../e2e/.vite", server: { port: DEMO_PORT, strictPort: true }, logLevel: "error" });
   await demo.listen();
   await page.goto(`http://localhost:${DEMO_PORT}/?token=secret`);
 }
@@ -26,7 +26,6 @@ test("an error travels from the demo app to the dashboard, gets resolved, and re
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Demo shop" })).toBeVisible();
   await expect(page.getByText("No unresolved issues.")).toBeVisible();
-  await page.getByText("Connect an app", { exact: true }).click();
   const apiKey = /dp_[\w-]+/.exec(await page.locator("pre").innerText())![0];
 
   const app = await context.newPage();

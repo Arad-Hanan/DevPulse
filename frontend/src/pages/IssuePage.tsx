@@ -57,6 +57,9 @@ export function IssuePage() {
       </dl>
       {events.isPending && <p className="loading">Loading occurrences…</p>}
       {events.isError && <ErrorMessage error={events.error} onRetry={() => events.refetch()} />}
+      {events.isSuccess && items.length === 0 && !selected && (
+        <p className="empty">The occurrences of this issue were deleted because of their age.</p>
+      )}
       {selected && <EventDetails event={selected} />}
       {items.length > 0 && (
         <section aria-labelledby="occurrences">

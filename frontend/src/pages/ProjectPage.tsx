@@ -1,5 +1,5 @@
 import { useParams, useSearchParams } from "react-router";
-import { useIssues, useProject } from "../api/queries.js";
+import { useHasIssues, useIssues, useProject } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
 import { LiveStatus } from "../components/LiveStatus.js";
 import { Page } from "../components/Page.js";
@@ -18,7 +18,9 @@ export function ProjectPage() {
   const connected = useLiveUpdates(projectId);
   const issues = useIssues(projectId, filter === "ALL" ? undefined : filter);
 
-  if (project.isPending) return <p className="loading">Loading project…</p>;
+  const anyIssue = useHasIssues(projectId);
+
+  if (project.isPending || anyIssue.isPending) return <p className="loading">Loading project…</p>;
   if (project.isError) {
     return (
       <Page title="Project" back={BACK}>
@@ -34,14 +36,14 @@ export function ProjectPage() {
       back={BACK}
       actions={<LiveStatus connected={connected} />}
     >
-      <ConnectApp project={project.data} defaultOpen={false} />
+      <ConnectApp project={project.data} defaultOpen={anyIssue.data === false} />
       <StatusFilter current={filter} />
       {issues.isPending && <p className="loading">Loading issues…</p>}
       {issues.isError && <ErrorMessage error={issues.error} onRetry={() => issues.refetch()} />}
       {issues.isSuccess && items.length === 0 && (
         <p className="empty">
           {filter === "ALL"
-            ? "No errors received yet. Open “Connect an app” above to start sending them."
+            ? "No errors received yet. Follow the steps under “Connect an app” to start sending them."
             : `No ${STATUS_LABELS[filter].toLowerCase()} issues.`}
         </p>
       )}
