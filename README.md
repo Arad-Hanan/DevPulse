@@ -2,7 +2,7 @@
 
 A real-time error monitoring system (a mini Sentry), built with Node.js, TypeScript, PostgreSQL (Prisma) and Redis.
 
-> Status: early development. The backend foundation is in place; error collection is not built yet.
+> Status: the MVP works locally. It is not ready for production yet.
 
 ## Structure
 
@@ -32,7 +32,27 @@ npm run services:up                        # PostgreSQL and Redis
 cp backend/.env.example backend/.env
 npm run db:generate -w backend
 npm run db:deploy -w backend
-npm run dev -w backend                     # http://localhost:3000/health
+npm run dev                                # API, worker and dashboard
 ```
 
-Run `npm run typecheck` and `npm test` to check the code. The tests need the services running.
+Open the dashboard at http://localhost:5173, register and create a project.
+
+### Try it with the demo app
+
+1. In the project, open "Connect an app" and copy the API key.
+2. Copy `examples/demo-app/.env.example` to `examples/demo-app/.env` and paste the key.
+3. Run `npm run demo` in a second terminal and open http://localhost:5174.
+4. Click the buttons and watch the errors arrive in the dashboard.
+
+To monitor another app, see the [SDK documentation](packages/sdk/README.md).
+
+## Tests
+
+The tests need the services running. They use their own databases.
+
+```sh
+npm run typecheck
+npm test
+npx playwright install chromium            # once, for the browser test
+npm run test:e2e
+```
