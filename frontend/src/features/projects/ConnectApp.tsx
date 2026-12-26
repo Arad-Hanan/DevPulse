@@ -13,7 +13,7 @@ init({
     <details className="connect" open={defaultOpen}>
       <summary>Connect an app</summary>
       <p>
-        Install the SDK first. The package is not on npm yet, so follow the steps in <code>packages/sdk/README.md</code>.
+        Install the SDK first. The package is not on npm yet, so follow the steps in <code>docs/getting-started.md</code>.
       </p>
       <p>Run this as early as possible when your app starts. The key can only send errors, so it is safe in a browser.</p>
       <pre>{snippet}</pre>

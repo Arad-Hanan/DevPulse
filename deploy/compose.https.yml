@@ -1,4 +1,4 @@
-# Added to compose.yml when Caddy itself should provide HTTPS. See "Deployment" in README.md.
+# Added to compose.yml when Caddy itself should provide HTTPS. See docs/deployment.md.
 services:
   web:
     environment:
