@@ -64,6 +64,6 @@ model Event {
   payload    Json?
   timestamp  DateTime @db.Timestamptz(3)
 
-  @@index([issueId, timestamp(sort: Desc)])
+  @@index([issueId, timestamp(sort: Desc), id(sort: Desc)])
   @@index([timestamp])
 }
