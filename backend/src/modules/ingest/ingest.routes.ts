@@ -1,11 +1,11 @@
 import type { IngestResponse } from "@devpulse/shared";
 import express, { Router, type RequestHandler } from "express";
-import { env } from "../../config/env.js";
 import { HttpError } from "../../lib/http-error.js";
 import { currentProject, requireApiKey } from "../../middleware/api-key.js";
-import { rateLimit, useUp } from "../../middleware/rate-limit.js";
+import { rateLimit } from "../../middleware/rate-limit.js";
 import { enqueueEvent } from "../../queue/event-queue.js";
 import { orUnavailable, stepOrUnavailable } from "./availability.js";
+import { useUpDailyLimit } from "./daily-limit.js";
 import { parseEvent } from "./ingest.service.js";
 
 /** Any website may report errors. No cookies are involved, so credentials stay off. */
@@ -47,9 +47,6 @@ const perProject = rateLimit({
   key: (req) => currentProject(req).id,
 });
 
-/** Added to the size of each event, for what the database needs besides its content. */
-const ROW_BYTES = 1_000;
-
 /** Mounted at /api/ingest, before the dashboard's body parser and login. */
 export const ingestRoutes = Router();
 
@@ -66,16 +63,7 @@ ingestRoutes.post(
   async (req, res) => {
     const { id: projectId, ownerId } = currentProject(req);
     const { id, event } = parseEvent(projectId, req.body);
-    // API keys are public. Without this limit, a stranger who copies one could fill the disk within hours.
-    await orUnavailable(
-      useUp(res, {
-        name: "ingest-bytes",
-        key: ownerId,
-        amount: Buffer.byteLength(JSON.stringify(event)) + ROW_BYTES,
-        limit: env.INGEST_DAILY_MB * 1_000_000,
-        windowSeconds: 24 * 60 * 60,
-      }),
-    );
+    await orUnavailable(useUpDailyLimit(res, ownerId, event));
     await orUnavailable(enqueueEvent({ id, projectId, event }));
     res.status(202).json({ id } satisfies IngestResponse);
   },

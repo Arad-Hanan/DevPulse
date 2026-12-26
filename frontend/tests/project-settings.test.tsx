@@ -173,3 +173,10 @@ it("explains why deleting failed and stays on the page", async () => {
   expect(await screen.findByText("Something went wrong")).toBeTruthy();
   expect(button("Delete project").disabled).toBe(false);
 });
+
+it.each(["/projects", `/projects/${id}`])("says on %s that new errors are refused", async (path) => {
+  replies["GET /api/usage"] = { body: { maxBytes: 200_000_000, refusedUntil: time } };
+  open(path);
+  const notice = await screen.findByText("New errors are not being recorded.");
+  expect(notice.parentElement?.textContent).toContain("200 MB");
+});

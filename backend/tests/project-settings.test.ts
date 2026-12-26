@@ -18,6 +18,7 @@ vi.mock("../src/middleware/rate-limit.js", () => ({
     next();
   },
   useUp: async () => {},
+  getUsed: async () => ({ count: 0, endsAt: new Date() }),
 }));
 
 afterAll(async () => {
