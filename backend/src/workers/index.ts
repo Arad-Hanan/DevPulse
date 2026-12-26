@@ -1,8 +1,42 @@
+import { Worker } from "bullmq";
+import { Redis } from "ioredis";
+import { env } from "../config/env.js";
+import { publishIssueChanged } from "../lib/live.js";
+import { logger } from "../lib/logger.js";
+import { EVENT_QUEUE, type EventJob } from "../queue/event-queue.js";
+import { saveEvent } from "./save-event.js";
+
 export interface RunningWorkers {
   /** Finishes the jobs in progress, then stops. */
   close(): Promise<void>;
 }
 
+async function processEvent(job: EventJob): Promise<void> {
+  const result = await saveEvent(job);
+  if (result.status === "project-deleted") {
+    logger.info({ eventId: job.id, projectId: job.projectId }, "Dropped an event of a deleted project");
+  }
+  if (result.status !== "saved") return;
+  try {
+    await publishIssueChanged(job.projectId, result.issueId);
+  } catch (err) {
+    logger.warn({ err }, "Could not announce the changed issue");
+  }
+}
+
 export function startWorkers(): RunningWorkers {
-  return { close: async () => {} };
+  // Workers wait on Redis for a long time and must survive an outage, so commands may not give up.
+  const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const worker = new Worker<EventJob>(EVENT_QUEUE, (job) => processEvent(job.data), { connection, concurrency: 10 });
+  worker.on("error", (err) => logger.error({ err }, "Event worker error"));
+  worker.on("failed", (job, err) =>
+    logger.error({ err, eventId: job?.id, attempt: job?.attemptsMade }, "Could not save an event"),
+  );
+
+  return {
+    close: async () => {
+      await worker.close();
+      connection.disconnect();
+    },
+  };
 }
