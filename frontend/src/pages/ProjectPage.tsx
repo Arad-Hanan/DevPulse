@@ -12,6 +12,7 @@ import { parseFilter, StatusFilter } from "../features/issues/StatusFilter.js";
 import { STATUS_LABELS } from "../features/issues/status.js";
 import { ConnectApp } from "../features/projects/ConnectApp.js";
 import { EventStatsPanel } from "../features/stats/EventStatsPanel.js";
+import { LimitNotice } from "../features/usage/LimitNotice.js";
 import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 
 const BACK = { to: "/projects", label: "Projects" };
@@ -73,6 +74,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
         </div>
       }
     >
+      <LimitNotice />
       <ConnectApp project={project.data} defaultOpen={anyIssue.data === false} />
       {hasIssues && <EventStatsPanel source="projects" id={projectId} />}
       <div className="list-controls">

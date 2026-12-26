@@ -4,10 +4,11 @@ import { env } from "./config/env.js";
 import { runHealthChecks, type HealthChecks } from "./lib/health.js";
 import { logger } from "./lib/logger.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
-import { requireUser } from "./middleware/session.js";
+import { currentUserId, requireUser } from "./middleware/session.js";
 import { alertRoutes } from "./modules/alerts/alerts.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { issueEventRoutes } from "./modules/events/events.routes.js";
+import { getUsage } from "./modules/ingest/daily-limit.js";
 import { ingestRoutes } from "./modules/ingest/ingest.routes.js";
 import { issueRoutes, projectEnvironmentRoutes, projectIssueRoutes } from "./modules/issues/issues.routes.js";
 import { projectRoutes } from "./modules/projects/projects.routes.js";
@@ -38,6 +39,9 @@ export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
   // JSON bodies only. Together with SameSite cookies this blocks cross-site form posts.
   app.use("/api", express.json({ limit: "20kb" }));
   app.use("/api/auth", authRoutes);
+  app.get("/api/usage", requireUser, async (req, res) => {
+    res.json(await getUsage(currentUserId(req)));
+  });
   app.use("/api/projects", requireUser, projectRoutes);
   app.use("/api/projects/:projectId/alerts", requireUser, alertRoutes);
   app.use("/api/projects/:projectId/environments", requireUser, projectEnvironmentRoutes);

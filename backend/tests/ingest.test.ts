@@ -9,7 +9,7 @@ import { invalidateApiKey } from "../src/middleware/api-key.js";
 import { INGEST_LIMIT_PER_MINUTE } from "../src/modules/ingest/ingest.routes.js";
 import { enqueueEvent, getEventQueue, type EventJob } from "../src/queue/event-queue.js";
 import { startWorkers, type RunningWorkers } from "../src/workers/index.js";
-import { app, closeConnections, uniqueEmail } from "./helpers.js";
+import { app, closeConnections, loggedInAgent, uniqueEmail } from "./helpers.js";
 
 // The only file that touches the queue, so that no other file's worker takes these jobs.
 afterAll(closeConnections);
@@ -58,6 +58,22 @@ describe("POST /api/ingest/events", () => {
       event: { type: "Error", message: "boom", timestamp: time },
     });
     expect(await prisma.event.count({ where: { id: res.body.id } })).toBe(0);
+  });
+
+  it("tells the owner when events are refused, and until when", async () => {
+    vi.spyOn(env, "INGEST_DAILY_MB", "get").mockReturnValue(0.005);
+    const owner = await loggedInAgent();
+    const { apiKey } = (await owner.post("/api/projects").send({ name: "Shop" })).body;
+    const usage = async () => (await owner.get("/api/usage")).body;
+    expect(await usage()).toEqual({ maxBytes: 5_000, refusedUntil: null });
+    await report({ message: "x".repeat(1_900) }, apiKey);
+    expect((await usage()).refusedUntil).toBeNull();
+    await report({ message: "x".repeat(1_900) }, apiKey);
+    const hours = (Date.parse((await usage()).refusedUntil) - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(23.9);
+    expect(hours).toBeLessThanOrEqual(24);
+    expect((await (await loggedInAgent()).get("/api/usage")).body.refusedUntil).toBeNull();
+    expect((await request(app).get("/api/usage")).status).toBe(401);
   });
 
   it.each([undefined, "2999-01-01T00:00:00Z", "0000-01-01T00:00:00Z", "2020-01-01T00:00:00Z"])("uses the arrival time for %s", async (timestamp) => {

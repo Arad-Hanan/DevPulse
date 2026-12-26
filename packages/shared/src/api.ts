@@ -36,6 +36,14 @@ export const userSchema = z.object({
 });
 export type User = z.infer<typeof userSchema>;
 
+/** How much of its daily amount of event data an account has used. */
+export const usageSchema = z.object({
+  maxBytes: z.number(),
+  /** Set while new events are refused because the amount is used up. */
+  refusedUntil: z.iso.datetime().nullable(),
+});
+export type Usage = z.infer<typeof usageSchema>;
+
 // Projects
 
 export const createProjectSchema = z.object({ name: z.string().trim().min(1).max(100) });

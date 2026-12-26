@@ -30,6 +30,13 @@ export async function useUp(
   throw new HttpError(429, "rate_limited", "Too many requests, try again later");
 }
 
+/** What a key has used in its current window, without adding to it. */
+export async function getUsed(name: string, key: string): Promise<{ count: number; endsAt: Date }> {
+  const redisKey = `rate:${name}:${key}`;
+  const [count, ttl] = await Promise.all([redis.get(redisKey), redis.ttl(redisKey)]);
+  return { count: Number(count), endsAt: new Date(Date.now() + Math.max(ttl, 0) * 1_000) };
+}
+
 /** Allows `limit` requests per key in each fixed window. */
 export function rateLimit({ name, limit, windowSeconds, key }: RateLimitOptions): RequestHandler {
   return async (req, res, next) => {
