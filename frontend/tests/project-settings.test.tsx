@@ -22,6 +22,7 @@ beforeEach(() => {
     "GET /api/auth/me": { body: { id, email: "dana@example.com", name: null } },
     "GET /api/projects": { body: [project, other] },
     [`GET ${url}`]: { body: project },
+    [`GET ${url}/alerts`]: { body: [] },
     [`GET ${url}/issues?limit=1`]: { body: { items: [], nextCursor: null } },
     [`GET ${url}/issues?status=UNRESOLVED`]: { body: { items: [], nextCursor: null } },
   };

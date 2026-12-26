@@ -1,5 +1,6 @@
 import { createProjectSchema, updateProjectSchema } from "@devpulse/shared";
 import { Router } from "express";
+import { rateLimit } from "../../middleware/rate-limit.js";
 import { currentUserId } from "../../middleware/session.js";
 import {
   createProject,
@@ -30,11 +31,14 @@ projectRoutes.patch("/:projectId", async (req, res) => {
   res.json(await updateProject(currentUserId(req), req.params.projectId, changes));
 });
 
-projectRoutes.post("/:projectId/rotate-key", async (req, res) => {
+// Both briefly pause saving in all projects, so one user must not be able to repeat them endlessly.
+const replaceOrDeleteLimit = rateLimit({ name: "replace-delete", limit: 20, windowSeconds: 60, key: currentUserId });
+
+projectRoutes.post("/:projectId/rotate-key", replaceOrDeleteLimit, async (req, res) => {
   res.json(await replaceApiKey(currentUserId(req), req.params.projectId));
 });
 
-projectRoutes.delete("/:projectId", async (req, res) => {
+projectRoutes.delete("/:projectId", replaceOrDeleteLimit, async (req, res) => {
   await deleteProject(currentUserId(req), req.params.projectId);
   res.status(204).end();
 });
