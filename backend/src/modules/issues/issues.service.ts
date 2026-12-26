@@ -14,6 +14,7 @@ const toIssue = (row: Omit<IssueRow, "fingerprint">): Issue => ({
   title: row.title,
   status: row.status,
   count: row.count,
+  environments: row.environments,
   firstSeen: row.firstSeen.toISOString(),
   lastSeen: row.lastSeen.toISOString(),
 });
@@ -28,7 +29,7 @@ export async function listIssues(
   // Raw SQL because Prisma has no row comparison, which is what lets PostgreSQL seek in the index.
   // Pass times as Date, not ISO text, so Prisma treats them exactly like the ones it stored.
   const rows = await prisma.$queryRaw<Omit<IssueRow, "fingerprint">[]>`
-    SELECT "id", "projectId", "title", "status", "count", "firstSeen", "lastSeen"
+    SELECT "id", "projectId", "title", "status", "count", "environments", "firstSeen", "lastSeen"
     FROM "Issue"
     WHERE "projectId" = ${project.id}::uuid
       ${status ? Prisma.sql`AND "status" = ${status}::"IssueStatus"` : Prisma.empty}

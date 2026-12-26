@@ -6,6 +6,7 @@ import { RequireGuest, RequireUser } from "./features/auth/guards.js";
 import { LoginPage, RegisterPage } from "./pages/AuthPages.js";
 import { IssuePage } from "./pages/IssuePage.js";
 import { ProjectPage } from "./pages/ProjectPage.js";
+import { ProjectSettingsPage } from "./pages/ProjectSettingsPage.js";
 import { ProjectsPage } from "./pages/ProjectsPage.js";
 
 export function createQueryClient(): QueryClient {
@@ -35,6 +36,7 @@ export const AppRoutes = () => (
     <Route element={<RequireUser />}>
       <Route path="/projects" element={<ProjectsPage />} />
       <Route path="/projects/:projectId" element={<ProjectPage />} />
+      <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />
       <Route path="/projects/:projectId/issues/:issueId" element={<IssuePage />} />
     </Route>
     <Route path="*" element={<Navigate to="/projects" replace />} />

@@ -35,6 +35,8 @@ describe("saving an event", () => {
       stackTrace: "Error: boom",
       browser: "Firefox",
       url: "https://a.com",
+      environment: "production",
+      release: "1.2.0",
       payload: { cart: [1, null, { a: "b" }] },
     };
     const reported = job(event);
@@ -111,4 +113,22 @@ describe("issue title", () => {
     const title = issueTitle("E", "a".repeat(196) + "😀😀");
     expect(title).toBe("E: " + "a".repeat(196));
   });
+});
+
+it("remembers each environment of an issue once, up to a limit", async () => {
+  const environments = async (issueId: string) =>
+    (await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).environments;
+  const message = `environments ${randomUUID()}`;
+  const save = async (environment?: string) => {
+    const result = await saveEvent(job({ message, environment, release: "1.2.0" }));
+    if (result.status !== "saved") throw new Error(result.status);
+    return result.issueId;
+  };
+  const issueId = await save();
+  expect(await environments(issueId)).toEqual([]);
+  for (const name of ["production", "staging", "production", undefined]) await save(name);
+  expect(await environments(issueId)).toEqual(["production", "staging"]);
+  expect(await prisma.event.count({ where: { issueId, environment: "production", release: "1.2.0" } })).toBe(2);
+  for (let i = 0; i < 25; i++) await save(`preview-${i}`);
+  expect(await environments(issueId)).toHaveLength(20);
 });

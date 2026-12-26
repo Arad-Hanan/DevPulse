@@ -65,6 +65,7 @@ describe("GET /api/projects/:projectId/issues", () => {
       title: "TypeError",
       status: "UNRESOLVED",
       count: 3,
+      environments: [],
       firstSeen: "2026-01-01T00:00:00.000Z",
       lastSeen: "2026-01-01T00:00:00.001Z",
     });

@@ -13,6 +13,17 @@ enum IssueStatus {
   IGNORED
 }
 
+enum AlertReason {
+  NEW
+  RETURNED
+}
+
+enum AlertDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 model User {
   id           String    @id @default(uuid(7)) @db.Uuid
   email        String    @unique
@@ -23,29 +34,35 @@ model User {
 }
 
 model Project {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  name      String
-  apiKey    String   @unique
-  ownerId   String   @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  issues    Issue[]
+  id             String      @id @default(uuid(7)) @db.Uuid
+  name           String
+  apiKey         String      @unique
+  ownerId        String      @db.Uuid
+  owner          User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  issues         Issue[]
+  /// Websites that may send events from a browser. Empty means any.
+  allowedOrigins String[]    @default([])
+  alertRules     AlertRule[]
 
   @@index([ownerId])
 }
 
 /// A group of identical errors.
 model Issue {
-  id          String      @id @default(uuid(7)) @db.Uuid
-  projectId   String      @db.Uuid
-  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  fingerprint String
-  title       String
-  status      IssueStatus @default(UNRESOLVED)
-  count       Int         @default(1)
-  firstSeen   DateTime    @db.Timestamptz(3)
-  lastSeen    DateTime    @db.Timestamptz(3)
-  events      Event[]
+  id           String          @id @default(uuid(7)) @db.Uuid
+  projectId    String          @db.Uuid
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fingerprint  String
+  title        String
+  status       IssueStatus     @default(UNRESOLVED)
+  count        Int             @default(1)
+  firstSeen    DateTime        @db.Timestamptz(3)
+  lastSeen     DateTime        @db.Timestamptz(3)
+  events       Event[]
+  /// Where the issue was seen, up to a limit set in save-event.ts.
+  environments String[]        @default([])
+  alerts       AlertDelivery[]
 
   @@unique([projectId, fingerprint])
   @@index([projectId, status, lastSeen(sort: Desc), id(sort: Desc)])
@@ -54,16 +71,55 @@ model Issue {
 
 /// A single occurrence. The id is created by the API before queueing, so retries are detectable.
 model Event {
-  id         String   @id @db.Uuid
-  issueId    String   @db.Uuid
-  issue      Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
-  message    String
-  stackTrace String?
-  browser    String?
-  url        String?
-  payload    Json?
-  timestamp  DateTime @db.Timestamptz(3)
+  id          String   @id @db.Uuid
+  issueId     String   @db.Uuid
+  issue       Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  message     String
+  stackTrace  String?
+  browser     String?
+  url         String?
+  payload     Json?
+  environment String?
+  release     String?
+  timestamp   DateTime @db.Timestamptz(3)
 
   @@index([issueId, timestamp(sort: Desc), id(sort: Desc)])
   @@index([timestamp])
+}
+
+/// A webhook that is called when an issue is new or has returned.
+model AlertRule {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  projectId  String          @db.Uuid
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  url        String
+  /// Signs each request, so that the receiver can check where it came from.
+  secret     String
+  onNew      Boolean         @default(true)
+  onReturned Boolean         @default(true)
+  enabled    Boolean         @default(true)
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  deliveries AlertDelivery[]
+
+  @@index([projectId])
+}
+
+/// One alert for one rule. Created in the transaction that saves the event, so a crash cannot lose or repeat it.
+model AlertDelivery {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  ruleId        String              @db.Uuid
+  rule          AlertRule           @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  issueId       String              @db.Uuid
+  issue         Issue               @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  reason        AlertReason
+  status        AlertDeliveryStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now()) @db.Timestamptz(3)
+  lastError     String?
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  sentAt        DateTime?           @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([ruleId, createdAt(sort: Desc)])
+  @@index([issueId])
 }

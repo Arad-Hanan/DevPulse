@@ -10,6 +10,9 @@ projectIssueRoutes.get<{ projectId: string }>("/", async (req, res) => {
   res.json(await listIssues(currentUserId(req), req.params.projectId, issueListQuerySchema.parse(req.query)));
 });
 
+/** Mounted at /api/projects/:projectId/environments, behind login. */
+export const projectEnvironmentRoutes = Router({ mergeParams: true });
+
 /** Mounted at /api/issues, behind login. */
 export const issueRoutes = Router();
 

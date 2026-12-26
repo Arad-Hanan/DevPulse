@@ -6,13 +6,15 @@ import { fingerprint } from "./fingerprint.js";
 export type SaveResult = { status: "saved"; issueId: string } | { status: "duplicate" } | { status: "project-deleted" };
 
 const MAX_TITLE_LENGTH = 200;
+/** Keeps the issue row small when an app sends a different name every time. */
+const MAX_ENVIRONMENTS = 20;
 
 /** Thrown inside the transaction to undo the issue update. */
 class DuplicateEvent extends Error {}
 
 /** Saves the event under its issue. Safe to call again, also at the same time, with the same job. */
 export async function saveEvent({ id, projectId, event }: EventJob): Promise<SaveResult> {
-  const { type, message, stackTrace, browser, url, payload, timestamp } = event;
+  const { type, message, stackTrace, browser, url, payload, timestamp, environment, release } = event;
   const issueFingerprint = fingerprint(event);
   const title = issueTitle(type, message);
 
@@ -25,18 +27,22 @@ export async function saveEvent({ id, projectId, event }: EventJob): Promise<Sav
 
       // This locks the issue row, so other events of the same issue wait here for their turn.
       const [issue] = await tx.$queryRaw<[{ id: string }]>`
-        INSERT INTO "Issue" AS issue (id, "projectId", fingerprint, title, count, "firstSeen", "lastSeen")
+        INSERT INTO "Issue" AS issue (id, "projectId", fingerprint, title, count, environments, "firstSeen", "lastSeen")
         VALUES (${randomUUIDv7()}::uuid, ${projectId}::uuid, ${issueFingerprint}, ${title}, 1,
+                ${environment ? [environment] : []}::text[],
                 ${timestamp}::timestamptz, ${timestamp}::timestamptz)
         ON CONFLICT ("projectId", fingerprint) DO UPDATE SET
           count = issue.count + 1,
+          environments = CASE
+            WHEN EXCLUDED.environments <@ issue.environments OR cardinality(issue.environments) >= ${MAX_ENVIRONMENTS}
+            THEN issue.environments ELSE issue.environments || EXCLUDED.environments END,
           "firstSeen" = LEAST(issue."firstSeen", EXCLUDED."firstSeen"),
           "lastSeen" = GREATEST(issue."lastSeen", EXCLUDED."lastSeen"),
           status = CASE WHEN issue.status = 'RESOLVED' THEN 'UNRESOLVED' ELSE issue.status END
         RETURNING id`;
 
       const { count: inserted } = await tx.event.createMany({
-        data: [{ id, issueId: issue.id, message, stackTrace, browser, url, payload, timestamp }],
+        data: [{ id, issueId: issue.id, message, stackTrace, browser, url, payload, timestamp, environment, release }],
         skipDuplicates: true,
       });
       if (inserted === 0) throw new DuplicateEvent();

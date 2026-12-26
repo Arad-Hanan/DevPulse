@@ -53,6 +53,8 @@ describe("GET /api/issues/:issueId/events", () => {
           browser: "Firefox",
           url: "https://example.com",
           payload,
+          environment: null,
+          release: null,
           timestamp: "2026-01-01T00:00:00.002Z",
         },
         {
@@ -63,6 +65,8 @@ describe("GET /api/issues/:issueId/events", () => {
           browser: null,
           url: null,
           payload: null,
+          environment: null,
+          release: null,
           timestamp: "2026-01-01T00:00:00.001Z",
         },
       ],

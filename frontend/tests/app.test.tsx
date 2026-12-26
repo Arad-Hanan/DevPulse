@@ -10,8 +10,8 @@ const projectId = "0198a000-0000-7000-8000-000000000001";
 const issueId = "0198a000-0000-7000-8000-000000000002";
 const time = "2026-12-26T10:00:00.000Z";
 const user = { id: projectId, email: "dana@example.com", name: null };
-const project = { id: projectId, name: "Shop", apiKey: "dp_test", createdAt: time };
-const issue = { id: issueId, projectId, title: "TypeError: boom", status: "UNRESOLVED", count: 1234, firstSeen: time, lastSeen: time };
+const project = { id: projectId, name: "Shop", apiKey: "dp_test", allowedOrigins: [], createdAt: time };
+const issue = { id: issueId, projectId, title: "TypeError: boom", status: "UNRESOLVED", count: 1234, environments: [], firstSeen: time, lastSeen: time };
 
 type Reply = { status?: number; body: unknown };
 
@@ -130,7 +130,7 @@ describe("dashboard", () => {
   });
 
   it("keeps showing the event being read after it leaves the list", async () => {
-    const event = (n: number) => ({ id: `0198a000-0000-7000-8000-0000000001${n}`, issueId, message: `event ${n}`, stackTrace: null, browser: null, url: null, payload: null, timestamp: time });
+    const event = (n: number) => ({ id: `0198a000-0000-7000-8000-0000000001${n}`, issueId, message: `event ${n}`, stackTrace: null, browser: null, url: null, payload: null, environment: null, release: null, timestamp: time });
     const events = { body: { items: [event(10)], nextCursor: null } };
     fakeServer({
       "GET /api/auth/me": { body: user },
@@ -146,7 +146,7 @@ describe("dashboard", () => {
   });
 
   it("shows a reported URL as text, not as a link that could run code", async () => {
-    const event = { id: projectId, issueId, message: "boom", stackTrace: null, browser: null, url: "javascript:alert(1)", payload: null, timestamp: time };
+    const event = { id: projectId, issueId, message: "boom", stackTrace: null, browser: null, url: "javascript:alert(1)", payload: null, environment: null, release: null, timestamp: time };
     fakeServer({
       "GET /api/auth/me": { body: user },
       [`GET /api/issues/${issueId}`]: { body: issue },
