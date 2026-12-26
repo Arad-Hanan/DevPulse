@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import dns from "node:dns";
+import dns, { type LookupAddress } from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -30,14 +30,33 @@ class PrivateAddress extends Error {}
 
 const isAllowed = (address: string) => env.ALERTS_ALLOW_PRIVATE_ADDRESSES || isPublicAddress(address);
 
+/**
+ * `dns.lookup` occupies one of Node's 4 threads until it ends, which checking passwords needs as well. Slow name servers
+ * of a stranger could stop all logins that way. Names inside the own network can depend on it, such as those in the
+ * hosts file, so it is used where such addresses are allowed.
+ */
+async function findAddresses(hostname: string): Promise<LookupAddress[]> {
+  if (env.ALERTS_ALLOW_PRIVATE_ADDRESSES) return dns.promises.lookup(hostname, { all: true });
+  const resolver = new dns.promises.Resolver({ timeout: 2_000, tries: 2 });
+  const [v4, v6] = await Promise.allSettled([resolver.resolve4(hostname), resolver.resolve6(hostname)]);
+  const addresses = [
+    ...(v4.status === "fulfilled" ? v4.value.map((address) => ({ address, family: 4 })) : []),
+    ...(v6.status === "fulfilled" ? v6.value.map((address) => ({ address, family: 6 })) : []),
+  ];
+  if (addresses.length === 0 && v4.status === "rejected") throw v4.reason;
+  return addresses;
+}
+
 /** The connection uses the addresses checked here, so a name cannot point somewhere else after the check. */
 const checkedLookup: LookupFunction = (hostname, options, callback) => {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, "");
-    if (!addresses.every(({ address }) => isAllowed(address))) return callback(new PrivateAddress(), "");
-    if (options.all) return callback(null, addresses);
-    callback(null, addresses[0]!.address, addresses[0]!.family);
-  });
+  findAddresses(hostname).then(
+    (addresses) => {
+      if (!addresses.every(({ address }) => isAllowed(address))) return callback(new PrivateAddress(), "");
+      if (options.all) return callback(null, addresses);
+      callback(null, addresses[0]!.address, addresses[0]!.family);
+    },
+    (err: NodeJS.ErrnoException) => callback(err, ""),
+  );
 };
 
 /** Receivers calculate the same value from the timestamp header and the raw body. */
@@ -108,6 +127,6 @@ function describe(err: unknown): string {
   if (err instanceof PrivateAddress) return "The address is not on the public internet";
   const { name, code } = err as NodeJS.ErrnoException;
   if (name === "AbortError" || name === "TimeoutError") return "The server did not answer in time";
-  if (code === "ENOTFOUND") return "The server name was not found";
+  if (code === "ENOTFOUND" || code === "ENODATA") return "The server name was not found";
   return code ? `The connection failed (${code})` : "The connection failed";
 }

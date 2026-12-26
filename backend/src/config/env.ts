@@ -7,6 +7,8 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),
   EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
+  INGEST_DAILY_MB: z.coerce.number().positive().default(200),
+  ALLOW_REGISTRATION: z.stringbool().default(true),
   DASHBOARD_URL: z
     .url({ protocol: /^https?$/ })
     .max(500)

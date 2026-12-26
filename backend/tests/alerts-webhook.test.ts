@@ -42,10 +42,21 @@ const PRIVATE = "The address is not on the public internet";
 
 /** Makes every name resolve to these addresses, one set per lookup. */
 function resolveTo(...answers: string[][]) {
-  return vi.spyOn(dns, "lookup").mockImplementation(((_name: string, _options: unknown, callback: Function) => {
+  return vi.spyOn(dns.promises, "lookup").mockImplementation((async () => {
     const addresses = answers.length > 1 ? answers.shift()! : answers[0]!;
-    callback(null, addresses.map((address) => ({ address, family: net.isIP(address) })));
+    return addresses.map((address) => ({ address, family: net.isIP(address) }));
   }) as never);
+}
+/** The same for the lookup that is used where private addresses are refused. */
+function resolvePublicTo(addresses: string[]) {
+  const { Resolver } = dns.promises;
+  const answer = (family: number) => async () => {
+    const found = addresses.filter((address) => net.isIP(address) === family);
+    if (found.length === 0) throw Object.assign(new Error("no"), { code: "ENODATA" });
+    return found;
+  };
+  vi.spyOn(Resolver.prototype, "resolve4").mockImplementation(answer(4) as never);
+  vi.spyOn(Resolver.prototype, "resolve6").mockImplementation(answer(6) as never);
 }
 
 describe("public addresses", () => {
@@ -144,7 +155,7 @@ describe("sending a webhook", () => {
   });
 
   it("gives up when the name lookup never ends", async () => {
-    vi.spyOn(dns, "lookup").mockImplementation((() => {}) as never);
+    vi.spyOn(dns.promises, "lookup").mockReturnValue(new Promise(() => {}));
     expect(await send("http://slow.example.test/", 100)).toBe("The server did not answer in time");
   });
 
@@ -162,8 +173,10 @@ describe("sending a webhook", () => {
     await close();
     closers.length = 0;
     expect(await send(url)).toBe("The connection failed (ECONNREFUSED)");
-    vi.spyOn(dns, "lookup").mockImplementation(((_name: string, _options: unknown, callback: Function) =>
-      callback(Object.assign(new Error("no"), { code: "ENOTFOUND" }))) as never);
+    vi.spyOn(dns.promises, "lookup").mockRejectedValue(Object.assign(new Error("no"), { code: "ENOTFOUND" }));
+    expect(await send("http://missing.example.test/")).toBe("The server name was not found");
+    refusePrivate();
+    resolvePublicTo([]);
     expect(await send("http://missing.example.test/")).toBe("The server name was not found");
   });
 });
@@ -182,12 +195,15 @@ describe("private addresses", () => {
   it("are refused when a name leads to them, even next to a public one", async () => {
     const { port, received } = await receive();
     refusePrivate();
-    for (const addresses of [["127.0.0.1"], ["::ffff:127.0.0.1"], ["8.8.8.8", "127.0.0.1"]]) {
-      resolveTo(addresses);
+    // It would occupy a thread that logins need.
+    const lookup = vi.spyOn(dns.promises, "lookup");
+    for (const addresses of [["127.0.0.1"], ["::ffff:127.0.0.1"], ["8.8.8.8", "127.0.0.1"], ["8.8.8.8", "::1"]]) {
+      resolvePublicTo(addresses);
       expect(await send(`http://hooks.example.test:${port}/`)).toBe(PRIVATE);
       expect(await send(`https://hooks.example.test:${port}/`)).toBe(PRIVATE);
     }
     expect(received).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it("cannot be reached by changing the name after the check, because it is looked up once", async () => {

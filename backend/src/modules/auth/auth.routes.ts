@@ -29,6 +29,7 @@ const perAccount = rateLimit({
 export const authRoutes = Router();
 
 authRoutes.post("/register", perIp, async (req, res) => {
+  if (!env.ALLOW_REGISTRATION) throw new HttpError(403, "registration_closed", "New accounts cannot be created on this server");
   const user = await register(registerSchema.parse(req.body));
   await startSession(res, user);
   res.status(201).json(user);

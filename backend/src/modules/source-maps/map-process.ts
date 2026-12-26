@@ -1,10 +1,12 @@
-import { Worker } from "node:worker_threads";
+import { fork, type ChildProcess } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { HttpError } from "../../lib/http-error.js";
 import { logger } from "../../lib/logger.js";
 import type { MapResult, MapTask, Original, Position } from "./map-worker.js";
 
 const TIMEOUT_MS = 10_000;
-const MAX_MEMORY_MB = 1_024;
+/** Enough for the largest map that is accepted. */
+const MAX_MEMORY_MB = 512;
 const WORKER_FILE = import.meta.url.endsWith(".ts") ? "./map-worker.ts" : "./map-worker.js";
 
 interface Job {
@@ -16,7 +18,7 @@ interface Job {
 // Someone is waiting for a stack trace, but not for an upload, so stack traces come first.
 const waiting = { locate: [] as Job[], read: [] as Job[] };
 let busy = false;
-let worker: Worker | undefined;
+let worker: ChildProcess | undefined;
 
 function run(task: MapTask): Promise<MapResult> {
   return new Promise((resolve, reject) => {
@@ -25,47 +27,55 @@ function run(task: MapTask): Promise<MapResult> {
   });
 }
 
-/** One task at a time, so that a map that breaks the thread takes no other task with it. */
+/** One task at a time, so that a map that breaks the process takes no other task with it. */
 function startNext(): void {
   if (busy) return;
   const job = waiting.locate.shift() ?? waiting.read.shift();
   if (!job) return;
   busy = true;
-  const thread = (worker ??= startWorker());
+  const child = (worker ??= startWorker());
 
   const finish = () => {
     clearTimeout(timer);
-    thread.off("message", succeed).off("error", fail).off("exit", fail);
+    child.off("message", succeed).off("error", fail).off("exit", failOnExit);
     busy = false;
     startNext();
   };
-  const succeed = (result: MapResult) => {
-    job.resolve(result);
+  const succeed = (result: unknown) => {
+    job.resolve(result as MapResult);
     finish();
   };
-  const fail = (reason: unknown) => {
-    job.reject(reason instanceof Error ? reason : new Error(`The thread ended with code ${String(reason)}`));
+  const fail = (err: Error) => {
+    job.reject(err);
     worker = undefined;
-    void thread.terminate();
+    child.kill("SIGKILL");
     finish();
   };
+  const failOnExit = (code: number | null, signal: string | null) =>
+    fail(new Error(`The process ended with ${signal ?? `code ${code}`}`));
   const timer = setTimeout(() => fail(new Error(`No result within ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
-  thread.on("message", succeed).on("error", fail).on("exit", fail);
-  thread.postMessage(job.task);
+  child.on("message", succeed).on("error", fail).on("exit", failOnExit);
+  child.send(job.task);
 }
 
-function startWorker(): Worker {
-  const thread = new Worker(new URL(WORKER_FILE, import.meta.url), {
-    resourceLimits: { maxOldGenerationSizeMb: MAX_MEMORY_MB },
+/** A process and not a thread, because Node.js ends the whole process when a thread runs out of memory too quickly. */
+function startWorker(): ChildProcess {
+  const { SystemRoot } = process.env;
+  const child = fork(fileURLToPath(new URL(WORKER_FILE, import.meta.url)), {
+    execArgv: [`--max-old-space-size=${MAX_MEMORY_MB}`],
+    // It reads files of strangers, so it does not get the server's secrets. Windows needs this one variable.
+    env: SystemRoot ? { SystemRoot } : {},
+    serialization: "advanced",
   });
-  // It must not keep the server from ending.
-  thread.unref();
+  // It must not keep the server from ending. It ends by itself when the server does.
+  child.unref();
+  child.channel?.unref();
   // Also between two tasks, where an error without a listener would end the server.
-  thread.on("error", () => {});
-  thread.on("exit", () => {
-    if (worker === thread) worker = undefined;
+  child.on("error", () => {});
+  child.on("exit", () => {
+    if (worker === child) worker = undefined;
   });
-  return thread;
+  return child;
 }
 
 /** Checks an uploaded source map and returns what to store of it. */

@@ -24,6 +24,12 @@ export function createApp({ healthChecks }: { healthChecks: HealthChecks }) {
     res.status(report.status === "ok" ? 200 : 503).json(report);
   });
 
+  app.use("/api", (_req, res, next) => {
+    // Answers hold private data, which no proxy or browser may keep.
+    res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    next();
+  });
+
   app.use("/api/ingest", ingestRoutes);
   app.use("/api/source-maps", sourceMapUploadRoutes);
 

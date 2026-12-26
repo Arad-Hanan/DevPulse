@@ -5,7 +5,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { HttpError } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { getOwnedProject } from "../projects/projects.service.js";
-import { readMap } from "./map-thread.js";
+import { readMap } from "./map-process.js";
 
 /** A map is deleted this long after its last upload. */
 export const SOURCE_MAP_DAYS = 90;

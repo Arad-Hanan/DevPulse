@@ -8,6 +8,8 @@ import { invalidateApiKey } from "../../middleware/api-key.js";
 import { endProjectStreams } from "../../realtime/live-streams.js";
 import { deleteSourceMaps } from "../source-maps/source-maps.service.js";
 
+/** Limits the space that one account can take up, because source maps are limited for each project. */
+export const MAX_PROJECTS = 20;
 const ISSUES_PER_BATCH = 500;
 const EVENTS_PER_BATCH = 5_000;
 
@@ -22,7 +24,14 @@ const toProject = (row: ProjectRow): Project => ({
 });
 
 export async function createProject(ownerId: string, name: string): Promise<Project> {
-  return toProject(await prisma.project.create({ data: { name, ownerId, apiKey: newApiKey() } }));
+  return prisma.$transaction(async (tx) => {
+    // The lock makes requests of the same user take turns, so that the count is right.
+    await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${ownerId}::uuid FOR NO KEY UPDATE`;
+    if ((await tx.project.count({ where: { ownerId } })) >= MAX_PROJECTS) {
+      throw new HttpError(403, "too_many_projects", `You can have up to ${MAX_PROJECTS} projects. Delete one first.`);
+    }
+    return toProject(await tx.project.create({ data: { name, ownerId, apiKey: newApiKey() } }));
+  });
 }
 
 export async function listProjects(ownerId: string): Promise<Project[]> {

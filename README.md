@@ -64,6 +64,10 @@ A failed alert is tried 6 times over about two and a half hours. Alerts of one w
 
 A release's source maps can be uploaded with a command of the SDK, and stack traces then show the original files, lines and functions. See the [SDK documentation](packages/sdk/README.md#source-maps).
 
+## Limits
+
+Each account can have 20 projects, and send 200 MB of event data in 24 hours. Events above that are refused with status 429 until the 24 hours are over. The optional settings `INGEST_DAILY_MB` and `ALLOW_REGISTRATION` in `backend/.env.example` change the amount and close the server for new accounts.
+
 ## Tests
 
 The tests need the services running. They use their own databases.
