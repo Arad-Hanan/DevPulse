@@ -7,8 +7,9 @@ import {
   type IssueStatus,
   type LoginInput,
   type RegisterInput,
+  type User,
 } from "@devpulse/shared";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { request, requestNothing, RequestError } from "./client.js";
 
 export const keys = {
@@ -38,14 +39,18 @@ export const useMe = () =>
     staleTime: Infinity,
   });
 
+/** Drops everything cached for the previous user. `me` is updated in place, because the screen is watching it. */
+function switchUser(client: QueryClient, user: User | null) {
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.me[0] });
+  client.setQueryData(keys.me, user);
+}
+
 function useStartSession<Input>(path: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Input) => request(userSchema, path, { method: "POST", body }),
     onSuccess: (user) => {
-      // Drop anything cached for a previous user.
-      client.clear();
-      client.setQueryData(keys.me, user);
+      switchUser(client, user);
     },
   });
 }
@@ -57,10 +62,7 @@ export function useLogout() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => requestNothing("/auth/logout", "POST"),
-    onSuccess: () => {
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.me[0] });
-      client.setQueryData(keys.me, null);
-    },
+    onSuccess: () => switchUser(client, null),
   });
 }
 

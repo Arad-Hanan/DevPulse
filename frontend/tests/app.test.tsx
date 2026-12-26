@@ -57,6 +57,19 @@ describe("dashboard", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Wrong email or password");
   });
 
+  it("opens the projects page after a successful login", async () => {
+    fakeServer({
+      "GET /api/auth/me": loggedOut,
+      "POST /api/auth/login": { body: user },
+      "GET /api/projects": { body: [project] },
+    });
+    open("/login");
+    await userEvent.type(await screen.findByLabelText("Email"), "dana@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "correct-horse");
+    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByRole("link", { name: "Shop" })).toBeTruthy();
+  });
+
   it("asks the server for unresolved issues first, and for others when the filter changes", async () => {
     const list = `/api/projects/${projectId}/issues`;
     const calls = fakeServer({
