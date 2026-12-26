@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useHasIssues, useIssues, useProject } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
 import { LiveStatus } from "../components/LiveStatus.js";
@@ -64,7 +64,12 @@ function ProjectContent({ projectId }: { projectId: string }) {
     <Page
       title={project.data.name}
       back={BACK}
-      actions={<LiveStatus connected={connected} />}
+      actions={
+        <div className="project-actions">
+          <LiveStatus connected={connected} />
+          <Link to={`/projects/${projectId}/settings`}>Settings</Link>
+        </div>
+      }
     >
       <ConnectApp project={project.data} defaultOpen={anyIssue.data === false} />
       {hasIssues && <EventStatsPanel source="projects" id={projectId} />}

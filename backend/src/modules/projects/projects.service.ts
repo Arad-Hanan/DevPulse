@@ -1,9 +1,16 @@
 import { randomBytes } from "node:crypto";
-import type { Project } from "@devpulse/shared";
+import type { Project, UpdateProjectInput } from "@devpulse/shared";
 import { z } from "zod";
-import type { Project as ProjectRow } from "../../generated/prisma/client.js";
-import { notFound } from "../../lib/http-error.js";
+import type { Prisma, Project as ProjectRow } from "../../generated/prisma/client.js";
+import { HttpError, notFound } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
+import { invalidateApiKey } from "../../middleware/api-key.js";
+import { endProjectStreams } from "../../realtime/live-streams.js";
+
+const ISSUES_PER_BATCH = 500;
+const EVENTS_PER_BATCH = 5_000;
+
+const newApiKey = () => `dp_${randomBytes(24).toString("base64url")}`;
 
 const toProject = (row: ProjectRow): Project => ({
   id: row.id,
@@ -14,8 +21,7 @@ const toProject = (row: ProjectRow): Project => ({
 });
 
 export async function createProject(ownerId: string, name: string): Promise<Project> {
-  const apiKey = `dp_${randomBytes(24).toString("base64url")}`;
-  return toProject(await prisma.project.create({ data: { name, ownerId, apiKey } }));
+  return toProject(await prisma.project.create({ data: { name, ownerId, apiKey: newApiKey() } }));
 }
 
 export async function listProjects(ownerId: string): Promise<Project[]> {
@@ -29,4 +35,72 @@ export async function getOwnedProject(ownerId: string, projectId: unknown): Prom
   const row = id.success ? await prisma.project.findFirst({ where: { id: id.data, ownerId } }) : null;
   if (!row) throw notFound("Project");
   return toProject(row);
+}
+
+async function changeProject(
+  ownerId: string,
+  projectId: unknown,
+  data: UpdateProjectInput & { apiKey?: string },
+): Promise<Project> {
+  const { id, apiKey } = await getOwnedProject(ownerId, projectId);
+  if (data.apiKey || data.allowedOrigins) await invalidateApiKey(apiKey);
+  // Prisma refuses to commit after 5 seconds, which is long before the cache may be used again.
+  return prisma.$transaction(async (tx) => {
+    if (data.apiKey) await waitForEventsBeingSaved(tx);
+    // The key is part of the condition, because the cache was cleared only for this one.
+    const [row] = await tx.project.updateManyAndReturn({ where: { id, apiKey }, data });
+    if (!row) throw new HttpError(409, "conflict", "The project was just changed somewhere else. Reload it and try again.");
+    return toProject(row);
+  });
+}
+
+/**
+ * Each event being saved holds a shared lock on its project. In a busy project these overlap without a gap, and a
+ * change of the key or a deletion would wait for its turn forever. New lock requests do queue behind a lock on the
+ * table. This pauses saving in all projects, so the transaction has to end right after its change.
+ */
+async function waitForEventsBeingSaved(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`LOCK TABLE "Project" IN EXCLUSIVE MODE`;
+}
+
+export function updateProject(ownerId: string, projectId: unknown, changes: UpdateProjectInput): Promise<Project> {
+  // The form in which browsers send it, also for unusual spellings such as "http://127.1".
+  const origins = changes.allowedOrigins?.map((address) => new URL(address).origin);
+  return changeProject(ownerId, projectId, { name: changes.name, allowedOrigins: origins && [...new Set(origins)] });
+}
+
+export function replaceApiKey(ownerId: string, projectId: unknown): Promise<Project> {
+  return changeProject(ownerId, projectId, { apiKey: newApiKey() });
+}
+
+/**
+ * Deletes in small steps. A single DELETE would lock the project until all its events are gone, and its events in the
+ * queue would wait for that lock and occupy the worker, which serves all projects. If it stops halfway, call it again.
+ */
+export async function deleteProject(ownerId: string, projectId: unknown): Promise<void> {
+  // The key stops working first, so that no new events arrive. Those in the queue may still be saved meanwhile.
+  const { id } = await replaceApiKey(ownerId, projectId);
+
+  let issueIds: string[];
+  do {
+    const issues = await prisma.issue.findMany({ where: { projectId: id }, select: { id: true }, take: ISSUES_PER_BATCH });
+    issueIds = issues.map((issue) => issue.id);
+    while ((await deleteSomeEvents(issueIds)) === EVENTS_PER_BATCH);
+    await prisma.issue.deleteMany({ where: { id: { in: issueIds } } });
+  } while (issueIds.length === ISSUES_PER_BATCH);
+
+  // Only what was saved in the last moment is left for this step.
+  await prisma.$transaction(async (tx) => {
+    await waitForEventsBeingSaved(tx);
+    // Not `delete`, which fails when another request has just finished the same work.
+    await tx.project.deleteMany({ where: { id } });
+  });
+  await endProjectStreams(id);
+}
+
+function deleteSomeEvents(issueIds: string[]): Promise<number> {
+  return prisma.$executeRaw`
+    DELETE FROM "Event" WHERE id IN (
+      SELECT id FROM "Event" WHERE "issueId" = ANY(${issueIds}::uuid[]) LIMIT ${EVENTS_PER_BATCH}
+    )`;
 }
