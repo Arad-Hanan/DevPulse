@@ -22,7 +22,7 @@ const toIssue = (row: Omit<IssueRow, "fingerprint">): Issue => ({
 export async function listIssues(
   ownerId: string,
   projectId: unknown,
-  { status, search, cursor, limit }: z.output<typeof issueListQuerySchema>,
+  { status, search, environment, cursor, limit }: z.output<typeof issueListQuerySchema>,
 ): Promise<IssuePage> {
   const after = cursor === undefined ? null : decodeCursor(cursor);
   const project = await getOwnedProject(ownerId, projectId);
@@ -34,11 +34,20 @@ export async function listIssues(
     WHERE "projectId" = ${project.id}::uuid
       ${status ? Prisma.sql`AND "status" = ${status}::"IssueStatus"` : Prisma.empty}
       ${search ? Prisma.sql`AND "title" ILIKE ${`%${search.replace(/[\\%_]/g, "\\$&")}%`}` : Prisma.empty}
+      ${environment ? Prisma.sql`AND "environments" @> ARRAY[${environment}]::text[]` : Prisma.empty}
       ${after ? Prisma.sql`AND ("lastSeen", "id") < (${after.time}::timestamptz, ${after.id}::uuid)` : Prisma.empty}
     ORDER BY "lastSeen" DESC, "id" DESC
     LIMIT ${limit + 1}`;
   const page = toPage(rows, limit, (row) => ({ time: row.lastSeen, id: row.id }));
   return { ...page, items: page.items.map(toIssue) };
+}
+
+export async function listEnvironments(ownerId: string, projectId: unknown): Promise<string[]> {
+  const project = await getOwnedProject(ownerId, projectId);
+  const rows = await prisma.$queryRaw<{ name: string }[]>`
+    SELECT DISTINCT name FROM "Issue", unnest("environments") AS name WHERE "projectId" = ${project.id}::uuid`;
+  // Sorted here because the order in PostgreSQL depends on how the database was created.
+  return rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, "en"));
 }
 
 function parseIssueId(issueId: unknown): string {

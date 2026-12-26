@@ -1,7 +1,7 @@
 import { issueListQuerySchema, updateIssueSchema } from "@devpulse/shared";
 import { Router } from "express";
 import { currentUserId } from "../../middleware/session.js";
-import { getOwnedIssue, listIssues, updateIssueStatus } from "./issues.service.js";
+import { getOwnedIssue, listEnvironments, listIssues, updateIssueStatus } from "./issues.service.js";
 
 /** Mounted at /api/projects/:projectId/issues, behind login. */
 export const projectIssueRoutes = Router({ mergeParams: true });
@@ -12,6 +12,10 @@ projectIssueRoutes.get<{ projectId: string }>("/", async (req, res) => {
 
 /** Mounted at /api/projects/:projectId/environments, behind login. */
 export const projectEnvironmentRoutes = Router({ mergeParams: true });
+
+projectEnvironmentRoutes.get<{ projectId: string }>("/", async (req, res) => {
+  res.json(await listEnvironments(currentUserId(req), req.params.projectId));
+});
 
 /** Mounted at /api/issues, behind login. */
 export const issueRoutes = Router();
