@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "backend",
-    "packages/*"
+    "packages/*",
+    "examples/*"
   ],
   "engines": {
     "node": ">=24"
@@ -12,10 +13,10 @@
   "scripts": {
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
-    "build:shared": "npm run build -w packages/shared",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "pretypecheck": "npm run build:shared",
-    "pretest": "npm run build:shared"
+    "pretypecheck": "npm run build:packages",
+    "pretest": "npm run build:packages",
+    "build:packages": "npm run build -w packages/shared -w packages/sdk"
   }
 }
