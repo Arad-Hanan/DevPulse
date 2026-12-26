@@ -15,6 +15,8 @@ export default async function setup(project: TestProject) {
   const db = new pg.Client({ connectionString: DATABASE_URL });
   await db.connect();
   await db.query('TRUNCATE "User" CASCADE');
+  // Far from UTC, so that any code depending on the server's time zone fails here.
+  await db.query(`ALTER DATABASE "${new URL(DATABASE_URL!).pathname.slice(1)}" SET timezone = 'Asia/Tokyo'`);
   await db.end();
 
   const redis = new Redis(REDIS_URL!);

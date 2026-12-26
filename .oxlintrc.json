@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "import"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // Scrollable code blocks need a tab stop, or keyboard users cannot scroll them.
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "unicorn/no-new-array": "off"
+  },
+  "ignorePatterns": ["**/dist", "**/generated", "e2e/.dist", "e2e/.vite", ".claude"]
+}

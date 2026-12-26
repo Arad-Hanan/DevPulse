@@ -18,6 +18,7 @@
     "predev": "npm run build:packages",
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
+    "lint": "oxlint",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "pretypecheck": "npm run build:packages",
@@ -27,6 +28,7 @@
     "test:e2e": "npm run test:e2e -w e2e"
   },
   "devDependencies": {
-    "concurrently": "10.1.0"
+    "concurrently": "10.1.0",
+    "oxlint": "1.99.0"
   }
 }
