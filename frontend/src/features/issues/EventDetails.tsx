@@ -1,4 +1,5 @@
 import type { Event } from "@devpulse/shared";
+import { shorten } from "../../lib/text.js";
 import { fullTime } from "../../lib/time.js";
 
 // Reported URLs come from outside, so they are shown as text and never as links.
@@ -18,7 +19,7 @@ export const EventDetails = ({ event }: { event: Event }) => (
     {event.payload !== null && (
       <>
         <h3>Extra data</h3>
-        <pre tabIndex={0}>{JSON.stringify(event.payload, null, 2)}</pre>
+        <pre tabIndex={0}>{shorten(JSON.stringify(event.payload, null, 2))}</pre>
       </>
     )}
   </section>

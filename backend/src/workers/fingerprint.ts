@@ -21,9 +21,9 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** Identical for reports of the same bug, so that they share one issue. */
 export function fingerprint({ type, message, stackTrace }: ErrorInfo): string {
   const frames = parseFrames(stackTrace ?? "");
-  // Minified bundles often give only nameless frames in one file, which says little about the bug.
-  const identifiesBug = frames.some((frame) => frame.name);
-  const parts = [type, frames.map(({ name, file }) => [name, file]), identifiesBug ? "" : normaliseMessage(message)];
+  // Frames alone are not enough: bundled apps share one file, and names such as `onClick` say little about the bug.
+  // Splitting one bug in two is a smaller mistake than hiding a new bug inside an old issue.
+  const parts = [type, frames.map(({ name, file }) => [name, file]), normaliseMessage(message)];
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 

@@ -19,7 +19,6 @@ describe("fingerprint", () => {
   ])("groups %s stacks across positions, hosts, query strings and build hashes", (_name, stack) => {
     const original = print(stack("shop.example.com", "index-DkX9_a2b.js", 10));
     expect(print(stack("localhost:5173", "index-B-x9aZ2q.js", 98))).toBe(original);
-    expect(print(stack("shop.example.com", "index-DkX9_a2b.js", 10), "another message")).toBe(original);
     expect(print(stack("shop.example.com", "checkout-DkX9_a2b.js", 10))).not.toBe(original);
     expect(print(stack("shop.example.com", "index-DkX9_a2b.js", 10), "boom", "RangeError")).not.toBe(original);
   });
@@ -73,11 +72,14 @@ describe("fingerprint", () => {
     expect(print(undefined, "boom", "A")).not.toBe(print(undefined, "boom", "B"));
   });
 
-  it("also uses the message when no frame has a function name", () => {
-    const stack = "Error\n    at https://a.com/app.js:1:1";
-    expect(print(stack, "a is null")).not.toBe(print(stack, "b is null"));
-    expect(print(stack, "id 1")).toBe(print("Error\n    at https://a.com/app.js:1:99", "id 2"));
-  });
+  it.each(["https://a.com/app.js", "onClick (https://a.com/assets/index-DkX9_a2b.js", "HTMLButtonElement.<anonymous> (https://a.com/main.js"])(
+    "keeps different bugs apart when they share the frame %s",
+    (frame) => {
+      const stack = (line: number) => `TypeError\n    at ${frame}:${line}:1${frame.includes("(") ? ")" : ""}`;
+      expect(print(stack(10), "reading 'total'")).not.toBe(print(stack(900), "cart.checkout is not a function"));
+      expect(print(stack(10), "id 1")).toBe(print(stack(11), "id 2"));
+    },
+  );
 
   it("normalises numbers, UUIDs and long hex in messages", () => {
     expect(normaliseMessage("0190a5f2-7c1b-7def-8a3b-1c2d3e4f5a6b took 1.5s at 0xdeadbeef, commit 3f2a1b9c4d")).toBe(

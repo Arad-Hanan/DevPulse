@@ -19,14 +19,18 @@ export function describeError(thrown: unknown): ErrorDetails {
 
 /** For uncaught errors where the browser gives no error object, such as "Script error." from another origin. */
 export function describeErrorEvent(event: ErrorEvent): ErrorDetails {
+  // Without a real position the browser names the page itself, which would split one error by page address.
+  const hasSource = event.filename && event.lineno > 0 && withoutQuery(event.filename) !== withoutQuery(location.href);
   return {
     type: "Error",
     message: (event.message || "Unknown error").slice(0, MAX_MESSAGE),
-    stackTrace: event.filename
+    stackTrace: hasSource
       ? stripUrlQueries(`at ${event.filename}:${event.lineno}:${event.colno}`).slice(0, MAX_STACK)
       : undefined,
   };
 }
+
+const withoutQuery = (url: string) => url.split(/[?#]/)[0];
 
 function describeOne(thrown: unknown): ErrorDetails {
   if (typeof thrown === "string") return { type: "Error", message: thrown.slice(0, MAX_MESSAGE) };

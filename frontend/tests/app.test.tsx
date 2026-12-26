@@ -29,13 +29,15 @@ function fakeServer(replies: Record<string, Reply>) {
 
 function open(path: string) {
   vi.stubGlobal("EventSource", class { close() {} });
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 afterEach(() => {
@@ -91,6 +93,22 @@ describe("dashboard", () => {
     fakeServer({ "GET /api/auth/me": { body: user }, "GET /api/projects": loggedOut });
     open("/projects");
     expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  });
+
+  it("keeps showing the event being read after it leaves the list", async () => {
+    const event = (n: number) => ({ id: `0198a000-0000-7000-8000-0000000001${n}`, issueId, message: `event ${n}`, stackTrace: null, browser: null, url: null, payload: null, timestamp: time });
+    const events = { body: { items: [event(10)], nextCursor: null } };
+    fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/issues/${issueId}`]: { body: issue },
+      [`GET /api/issues/${issueId}/events`]: events,
+    });
+    const client = open(`/projects/${projectId}/issues/${issueId}`);
+    expect(await screen.findByText("event 10", { selector: "dd" })).toBeTruthy();
+    events.body = { items: [event(11)], nextCursor: null };
+    await client.invalidateQueries();
+    expect(await screen.findByText("event 11")).toBeTruthy();
+    expect(screen.getByText("event 10", { selector: "dd" })).toBeTruthy();
   });
 
   it("shows a reported URL as text, not as a link that could run code", async () => {

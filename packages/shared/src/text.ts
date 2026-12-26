@@ -3,11 +3,13 @@ export function cleanText(value: string): string {
   return value.replaceAll("\0", "").toWellFormed();
 }
 
-export function cleanJson(value: unknown): unknown {
+/** Deep nesting makes a small payload enormous once it is indented for display. */
+const MAX_DEPTH = 20;
+
+export function cleanJson(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return cleanText(value);
-  if (Array.isArray(value)) return value.map(cleanJson);
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [cleanText(key), cleanJson(item)]));
-  }
-  return value;
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_DEPTH) return "[Truncated]";
+  if (Array.isArray(value)) return value.map((item) => cleanJson(item, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [cleanText(key), cleanJson(item, depth + 1)]));
 }

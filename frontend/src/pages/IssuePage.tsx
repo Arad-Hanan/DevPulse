@@ -1,3 +1,4 @@
+import type { Event } from "@devpulse/shared";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useEvents, useIssue } from "../api/queries.js";
@@ -14,7 +15,7 @@ export function IssuePage() {
   const { projectId = "", issueId = "" } = useParams();
   const issue = useIssue(issueId);
   const events = useEvents(issueId);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selected, setSelected] = useState<Event>();
   useLiveUpdates(projectId);
   const back = { to: `/projects/${projectId}`, label: "Issues" };
 
@@ -28,9 +29,8 @@ export function IssuePage() {
   }
 
   const items = events.data?.pages.flatMap((page) => page.items) ?? [];
-  // Stay on the event being read when newer ones arrive.
-  if (selectedId === undefined && items[0]) setSelectedId(items[0].id);
-  const selected = items.find((event) => event.id === selectedId) ?? items[0];
+  // Kept as a whole, so newer events cannot replace the one being read even when they push it off the list.
+  if (selected === undefined && items[0]) setSelected(items[0]);
   return (
     <Page title={issue.data.title} back={back} actions={<StatusActions issue={issue.data} />}>
       <dl className="summary">
@@ -64,7 +64,7 @@ export function IssuePage() {
           <ul className="occurrences">
             {items.map((event) => (
               <li key={event.id}>
-                <button type="button" aria-pressed={event.id === selected?.id} onClick={() => setSelectedId(event.id)}>
+                <button type="button" aria-pressed={event.id === selected?.id} onClick={() => setSelected(event)}>
                   <span>{fullTime(event.timestamp)}</span>
                   <span className="occurrence-message">{event.message}</span>
                 </button>

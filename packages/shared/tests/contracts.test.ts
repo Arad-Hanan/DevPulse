@@ -20,6 +20,13 @@ describe("ingestEventSchema", () => {
     expect(event.payload).toEqual({ k: ["v", { deep: "\ufffd" }], n: 1, nothing: null });
   });
 
+  it("cuts deep nesting in the payload", () => {
+    let deep: unknown = "bottom";
+    for (let i = 0; i < 500; i++) deep = [deep];
+    const { payload } = ingestEventSchema.parse({ message: "x", payload: { deep, ok: { a: [1] } } });
+    expect(JSON.stringify(payload)).toBe(JSON.stringify({ deep: JSON.parse("[".repeat(19) + '"[Truncated]"' + "]".repeat(19)), ok: { a: [1] } }));
+  });
+
   it("cuts long text, and never leaves half an emoji at the cut", () => {
     const { message } = ingestEventSchema.parse({ message: "a".repeat(1_999) + "😀" });
     expect(message).toHaveLength(2_000);

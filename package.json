@@ -10,7 +10,7 @@
     "e2e"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24.16"
   },
   "scripts": {
     "dev": "concurrently -k -n api,worker,web \"npm run dev -w backend\" \"npm run dev:worker -w backend\" \"npm run dev -w frontend\"",

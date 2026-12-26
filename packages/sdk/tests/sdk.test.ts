@@ -365,6 +365,34 @@ test("sends again after the pause that follows a failure", async () => {
 test("limits open requests when the server does not answer", () => {
   fetchMock.mockReturnValue(new Promise(() => {}));
   sdk.init(options);
-  for (let index = 0; index < 100; index++) sdk.captureException(new Error("same"));
+  for (let index = 0; index < 100; index++) sdk.captureException(new Error(`error ${index}`));
   expect(fetchMock).toHaveBeenCalledTimes(30);
+});
+
+test("limits an error that repeats in a loop, and still reports other errors", () => {
+  sdk.init(options);
+  for (let index = 0; index < 500; index++) sdk.captureException(new Error("same"));
+  expect(fetchMock).toHaveBeenCalledTimes(20);
+  sdk.captureException(new Error("different"));
+  expect(sent(20).message).toBe("different");
+});
+
+test("allows 20 identical and 60 total errors a minute", async () => {
+  vi.useFakeTimers();
+  const { createThrottle } = await import("../src/throttle.js");
+  const allow = createThrottle();
+  const count = (times: number, key: (index: number) => string) =>
+    Array.from({ length: times }, (_, index) => allow(key(index))).filter(Boolean).length;
+  expect(count(100, () => "same")).toBe(20);
+  expect(count(100, String)).toBe(40);
+  vi.advanceTimersByTime(60_000);
+  expect(count(100, () => "same")).toBe(20);
+});
+
+test("does not split errors without a position by page, and ignores ResizeObserver notices", () => {
+  sdk.init(options);
+  throwUncaught(undefined, { message: "ResizeObserver loop completed with undelivered notifications.", filename: location.href });
+  expect(fetchMock).not.toHaveBeenCalled();
+  throwUncaught(undefined, { message: "Script error.", filename: location.href, lineno: 0 });
+  expect(sent().stackTrace).toBeUndefined();
 });
