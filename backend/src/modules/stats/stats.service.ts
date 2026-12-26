@@ -35,22 +35,24 @@ async function countEvents(filter: Prisma.Sql, { period, timeZone, now = new Dat
   const { unit, count } = PERIODS[period];
   // Days start at the reader's midnight. Hours are cut in UTC, where no hour repeats when clocks change.
   const zone = unit === "day" ? timeZone : "UTC";
-  const step = Prisma.sql`${`1 ${unit}`}::interval`;
+  // Steps and matches use the local date and time without a zone. Where clocks change at midnight, a day
+  // starts at 01:00, and stepping from there would miss the start of every later day.
   const buckets = await prisma.$queryRaw<{ start: Date; count: number }[]>`
-    WITH bounds AS (
-      SELECT date_trunc(${unit}, ${now}::timestamptz, ${zone}) AS latest
+    WITH latest AS (
+      SELECT date_trunc(${unit}, ${now}::timestamptz AT TIME ZONE ${zone}) AS local
     ), buckets AS (
-      SELECT generate_series(date_subtract(latest, ${count - 1} * ${step}, ${zone}), latest, ${step}, ${zone}) AS start
-      FROM bounds
+      SELECT series.local, series.local AT TIME ZONE ${zone} AS start
+      FROM latest, generate_series(latest.local - ${`${count - 1} ${unit}`}::interval, latest.local, ${`1 ${unit}`}::interval) AS series(local)
     ), counts AS (
-      SELECT date_trunc(${unit}, "timestamp", ${zone}) AS start, count(*)::int AS count
+      SELECT date_trunc(${unit}, "timestamp" AT TIME ZONE ${zone}) AS local, count(*)::int AS count
       FROM "Event"
-      WHERE ${filter} AND "timestamp" >= (SELECT min(start) FROM buckets)
+      -- The extra hour covers a midnight that happens twice. The join drops what is too old.
+      WHERE ${filter} AND "timestamp" >= (SELECT min(start) - interval '1 hour' FROM buckets)
       GROUP BY 1
     )
     SELECT buckets.start, coalesce(counts.count, 0) AS count
-    FROM buckets LEFT JOIN counts USING (start)
-    ORDER BY buckets.start`;
+    FROM buckets LEFT JOIN counts USING (local)
+    ORDER BY buckets.local`;
   return {
     buckets: buckets.map((bucket) => ({ start: bucket.start.toISOString(), count: bucket.count })),
     retentionDays: env.EVENT_RETENTION_DAYS,

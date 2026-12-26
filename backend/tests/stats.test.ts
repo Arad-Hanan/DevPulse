@@ -52,6 +52,18 @@ describe("event counts", () => {
     ]);
   });
 
+  it("counts every day around a clock change at midnight", async () => {
+    // In Cairo, 24 April 2026 started at 01:00.
+    const hours = Array.from({ length: 9 * 24 }, (_, hour) => new Date(Date.UTC(2026, 3, 18, 22 + hour)).toISOString());
+    const issueId = await issueWithEvents(hours);
+    const counts = async (now: string) => {
+      const stats = await getIssueStats(ownerId, issueId, { period: "7d", timeZone: "Africa/Cairo", now: new Date(now) });
+      return stats.buckets.map((bucket) => bucket.count);
+    };
+    expect(await counts("2026-04-24T15:00:00Z")).toEqual([0, 24, 24, 24, 24, 24, 23]);
+    expect(await counts("2026-04-27T15:00:00Z")).toEqual([24, 24, 24, 23, 24, 24, 24]);
+  });
+
   it("adds up all issues of a project and nothing else", async () => {
     const now = new Date("2024-02-10T12:00:00Z");
     await Promise.all([issueWithEvents(["2024-02-10T01:00:00Z"]), issueWithEvents(["2024-02-10T02:00:00Z"])]);
@@ -95,4 +107,5 @@ it("searches titles without regard to case, and takes wildcards literally", asyn
   expect(await search("a_b")).toEqual(["a_b"]);
   expect(await search("C:\\t")).toEqual(["C:\\temp"]);
   expect(await search("  ")).toHaveLength(6);
+  expect(await search("a\0_b")).toEqual(["a_b"]);
 });

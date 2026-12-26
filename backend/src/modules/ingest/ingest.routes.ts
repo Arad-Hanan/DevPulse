@@ -47,8 +47,9 @@ ingestRoutes.post(
   stepOrUnavailable(perProject),
   express.json({ limit: "256kb" }),
   async (req, res) => {
-    const { id, event } = parseEvent(req.body);
-    await orUnavailable(enqueueEvent({ id, projectId: currentProjectId(req), event }));
+    const projectId = currentProjectId(req);
+    const { id, event } = parseEvent(projectId, req.body);
+    await orUnavailable(enqueueEvent({ id, projectId, event }));
     res.status(202).json({ id } satisfies IngestResponse);
   },
 );

@@ -13,7 +13,7 @@ import { app, closeConnections, uniqueEmail } from "./helpers.js";
 // The only file that touches the queue, so that no other file's worker takes these jobs.
 afterAll(closeConnections);
 
-let project: { id: string; apiKey: string };
+let project: { id: string; apiKey: string; ownerId: string };
 beforeEach(async () => {
   project = await prisma.project.create({
     data: { name: "Shop", apiKey: `dp_${randomUUID()}`, owner: { create: { email: uniqueEmail(), passwordHash: "x" } } },
@@ -32,18 +32,20 @@ const queuedJob = async (id: string) => (await getEventQueue().getJob(id))!;
 
 describe("POST /api/ingest/events", () => {
   it("queues the event without saving it", async () => {
-    const res = await report({ message: "boom", timestamp: "2026-01-02T02:00:00+02:00" });
+    const time = new Date(Date.now() - 60_000).toISOString();
+    const inOtherZone = new Date(Date.parse(time) + 2 * 60 * 60_000).toISOString().replace("Z", "+02:00");
+    const res = await report({ message: "boom", timestamp: inOtherZone });
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) });
     expect((await queuedJob(res.body.id)).data).toEqual({
       id: res.body.id,
       projectId: project.id,
-      event: { type: "Error", message: "boom", timestamp: "2026-01-02T00:00:00.000Z" },
+      event: { type: "Error", message: "boom", timestamp: time },
     });
     expect(await prisma.event.count({ where: { id: res.body.id } })).toBe(0);
   });
 
-  it.each([undefined, "2999-01-01T00:00:00Z", "0000-01-01T00:00:00Z"])("uses the arrival time for %s", async (timestamp) => {
+  it.each([undefined, "2999-01-01T00:00:00Z", "0000-01-01T00:00:00Z", "2020-01-01T00:00:00Z"])("uses the arrival time for %s", async (timestamp) => {
     const before = Date.now();
     const res = await report({ message: "boom", timestamp });
     const time = Date.parse((await queuedJob(res.body.id)).data.event.timestamp);
@@ -158,19 +160,29 @@ describe("the whole pipeline", () => {
   }, 30_000);
 
   it("counts an event once when the client sends it again, before and after it was saved", async () => {
-    const id = randomUUID();
+    const clientId = randomUUID();
+    const { id } = (await report({ id: clientId, message: "boom" })).body;
     const saved = async () => {
       await waitFor(async () => expect(await (await queuedJob(id))?.getState()).toBe("completed"));
       return prisma.issue.findMany({ where: { projectId: project.id }, select: { count: true } });
     };
-    const responses = await Promise.all([1, 2, 3].map(() => report({ id, message: "boom" })));
+    const responses = await Promise.all([clientId, clientId.toUpperCase(), clientId].map((id) => report({ id, message: "boom" })));
     expect(responses.map((res) => [res.status, res.body])).toEqual([1, 2, 3].map(() => [202, { id }]));
     expect(await saved()).toEqual([{ count: 1 }]);
 
     // Much later the queue no longer knows the job, and only the saved event shows that it is a repetition.
     await (await queuedJob(id)).remove();
-    expect((await report({ id, message: "boom" })).status).toBe(202);
+    expect((await report({ id: clientId, message: "boom" })).status).toBe(202);
     expect(await saved()).toEqual([{ count: 1 }]);
+  }, 30_000);
+
+  it("does not let two projects that use the same event id affect each other", async () => {
+    const other = await prisma.project.create({ data: { name: "Other", apiKey: randomUUID(), ownerId: project.ownerId } });
+    const body = { id: randomUUID(), message: "boom" };
+    await Promise.all([report(body), report(body, other.apiKey)]);
+    await waitFor(async () => {
+      expect(await prisma.issue.count({ where: { projectId: { in: [project.id, other.id] } } })).toBe(2);
+    });
   }, 30_000);
 
   it("retries a job after a database failure", async () => {
