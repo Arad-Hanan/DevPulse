@@ -32,6 +32,8 @@ export function startWorkers(): RunningWorkers {
   const worker = new Worker<EventJob>(EVENT_QUEUE, (job) => processEvent(job.data), {
     connection,
     concurrency: 10,
+    // The default of 1 would give an event up when its worker dies twice. Saving an event again is safe.
+    maxStalledCount: 100,
     settings: { backoffStrategy: retryDelay },
   });
   worker.on("error", (err) => logger.error({ err }, "Event worker error"));
@@ -44,6 +46,8 @@ export function startWorkers(): RunningWorkers {
 
   return {
     close: async () => {
+      // Waiting for a Redis that is gone would only delay the end. Its jobs run again, which is safe.
+      if (connection.status !== "ready") connection.disconnect();
       await Promise.all([worker.close(), retention.close(), alerts.close()]);
       connection.disconnect();
     },

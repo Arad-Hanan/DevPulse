@@ -1,0 +1,18 @@
+# Only what the images need, so that secrets and local files never reach a build.
+*
+!package.json
+!package-lock.json
+!backend
+!frontend
+!packages
+!examples/demo-app/package.json
+!e2e/package.json
+!deploy/Caddyfile
+
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/tests
+**/*.tgz
+backend/src/generated

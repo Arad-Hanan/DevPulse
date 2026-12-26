@@ -30,6 +30,37 @@ jobs:
       - run: npm test
       - run: npm run build -w backend -w frontend -w examples/demo-app
 
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that a missing password is refused
+        run: "! docker compose --env-file .env.example config --quiet"
+      - name: Create the settings
+        run: |
+          sed "s/^\(POSTGRES\|REDIS\)_PASSWORD=$/&$(openssl rand -hex 32)/" .env.example > .env
+          docker compose -f compose.yml -f compose.https.yml config --quiet
+      - run: docker compose up -d --build
+      - run: node smoke-test.mjs http://localhost:8080 "$RUNNER_TEMP/state.json"
+      - name: Check that the containers stop cleanly
+        run: |
+          docker compose stop
+          test "$(docker compose ps -a --format '{{.ExitCode}}' web api worker | sort -u)" = 0
+      - name: Check that the data is still there
+        run: |
+          docker compose down
+          docker compose up -d
+          node smoke-test.mjs http://localhost:8080 "$RUNNER_TEMP/state.json"
+      - run: docker compose logs
+        if: failure()
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

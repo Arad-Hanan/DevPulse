@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
+import { onShutdown } from "./lib/shutdown.js";
 import { closeLiveStreams } from "./realtime/live-streams.js";
 
 const app = createApp({
@@ -20,16 +21,14 @@ const server = app.listen(env.PORT, (error) => {
   logger.info(`Server listening on port ${env.PORT}`);
 });
 
-let shuttingDown = false;
-function shutdown() {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  setTimeout(() => process.exit(1), 10_000).unref();
-  server.close(async () => {
-    await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
-    process.exit(0);
-  });
-  void closeLiveStreams();
-}
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+onShutdown(async () => {
+  const closed = new Promise((resolve) => server.close(resolve));
+  const closeConnections = () => {
+    void closeLiveStreams();
+    server.closeIdleConnections();
+  };
+  closeConnections();
+  // Again and again, for connections that finish a request, or open a live stream, only after this moment.
+  setInterval(closeConnections, 100);
+  await closed;
+});
