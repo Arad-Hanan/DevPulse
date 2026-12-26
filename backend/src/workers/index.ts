@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { publishIssueChanged } from "../lib/live.js";
 import { logger } from "../lib/logger.js";
 import { EVENT_QUEUE, retryDelay, type EventJob } from "../queue/event-queue.js";
+import { startAlerts } from "./alerts.js";
 import { startRetention } from "./retention.js";
 import { saveEvent } from "./save-event.js";
 
@@ -39,10 +40,11 @@ export function startWorkers(): RunningWorkers {
   );
 
   const retention = startRetention();
+  const alerts = startAlerts();
 
   return {
     close: async () => {
-      await Promise.all([worker.close(), retention.close()]);
+      await Promise.all([worker.close(), retention.close(), alerts.close()]);
       connection.disconnect();
     },
   };

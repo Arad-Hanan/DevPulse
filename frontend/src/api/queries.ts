@@ -24,7 +24,7 @@ export const keys = {
   events: (issueId: string) => ["events", issueId] as const,
 };
 
-const withCursor = (path: string, params: Record<string, string | null | undefined>) => {
+export const withCursor = (path: string, params: Record<string, string | null | undefined>) => {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) if (value) query.set(name, value);
   return query.size ? `${path}?${query}` : path;

@@ -40,10 +40,32 @@ export type User = z.infer<typeof userSchema>;
 export const createProjectSchema = z.object({ name: z.string().trim().min(1).max(100) });
 export type CreateProjectInput = z.input<typeof createProjectSchema>;
 
+/** An address such as "https://shop.example.com", written the way browsers send it. */
+const originSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(300)
+  .regex(/^https?:\/\/[a-z0-9.\-:[\]]+\/?$/, "Use a website address without a path, such as https://shop.example.com")
+  .pipe(z.url("Not a valid website address"))
+  .transform((value) => value.replace(/\/$/, "").replace(/^(http:.*):80$|^(https:.*):443$/, "$1$2"));
+
+export const updateProjectSchema = z.object({
+  name: createProjectSchema.shape.name.optional(),
+  allowedOrigins: z
+    .array(originSchema)
+    .max(50)
+    .transform((origins) => [...new Set(origins)])
+    .optional(),
+});
+export type UpdateProjectInput = z.input<typeof updateProjectSchema>;
+
 export const projectSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   apiKey: z.string(),
+  /** Websites that may send events from a browser. Empty means any. */
+  allowedOrigins: z.array(z.string()),
   createdAt: z.iso.datetime(),
 });
 export type Project = z.infer<typeof projectSchema>;
@@ -59,6 +81,7 @@ export const issueSchema = z.object({
   title: z.string(),
   status: issueStatusSchema,
   count: z.number().int(),
+  environments: z.array(z.string()),
   firstSeen: z.iso.datetime(),
   lastSeen: z.iso.datetime(),
 });
@@ -68,11 +91,15 @@ export const issueListQuerySchema = pageQuerySchema.extend({
   status: issueStatusSchema.optional(),
   /** Text to find anywhere in the title. */
   search: z.string().trim().max(200).optional(),
+  environment: z.string().max(100).optional(),
 });
 export type IssueListQuery = z.input<typeof issueListQuerySchema>;
 
 export const issuePageSchema = pageOf(issueSchema);
 export type IssuePage = z.infer<typeof issuePageSchema>;
+
+/** The environments seen in a project, in alphabetical order. */
+export const environmentsSchema = z.array(z.string());
 
 export const updateIssueSchema = z.object({ status: issueStatusSchema });
 export type UpdateIssueInput = z.input<typeof updateIssueSchema>;
@@ -87,12 +114,52 @@ export const eventSchema = z.object({
   browser: z.string().nullable(),
   url: z.string().nullable(),
   payload: z.json().nullable(),
+  environment: z.string().nullable(),
+  release: z.string().nullable(),
   timestamp: z.iso.datetime(),
 });
 export type Event = z.infer<typeof eventSchema>;
 
 export const eventPageSchema = pageOf(eventSchema);
 export type EventPage = z.infer<typeof eventPageSchema>;
+
+// Alerts
+
+const alertRuleFields = z.object({
+  url: z.string().trim().max(2_000).pipe(z.url({ protocol: /^https?$/, error: "Use a full address that starts with https://" })),
+  onNew: z.boolean(),
+  onReturned: z.boolean(),
+  enabled: z.boolean(),
+});
+
+export const createAlertRuleSchema = alertRuleFields.extend({
+  onNew: z.boolean().default(true),
+  onReturned: z.boolean().default(true),
+  enabled: z.boolean().default(true),
+});
+export type CreateAlertRuleInput = z.input<typeof createAlertRuleSchema>;
+
+export const updateAlertRuleSchema = alertRuleFields.partial();
+export type UpdateAlertRuleInput = z.input<typeof updateAlertRuleSchema>;
+
+export const alertReasonSchema = z.enum(["NEW", "RETURNED"]);
+export type AlertReason = z.infer<typeof alertReasonSchema>;
+
+export const alertRuleSchema = alertRuleFields.extend({
+  id: z.uuid(),
+  secret: z.string(),
+  createdAt: z.iso.datetime(),
+  /** The latest alert of this rule, or null when none was created yet. */
+  lastDelivery: z
+    .object({
+      reason: alertReasonSchema,
+      status: z.enum(["PENDING", "SENT", "FAILED"]),
+      error: z.string().nullable(),
+      createdAt: z.iso.datetime(),
+    })
+    .nullable(),
+});
+export type AlertRule = z.infer<typeof alertRuleSchema>;
 
 // Statistics
 

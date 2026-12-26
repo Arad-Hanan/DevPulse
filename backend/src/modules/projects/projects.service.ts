@@ -9,6 +9,7 @@ const toProject = (row: ProjectRow): Project => ({
   id: row.id,
   name: row.name,
   apiKey: row.apiKey,
+  allowedOrigins: row.allowedOrigins,
   createdAt: row.createdAt.toISOString(),
 });
 

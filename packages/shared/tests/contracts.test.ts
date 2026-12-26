@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ingestEventSchema, issueListQuerySchema, registerSchema } from "../src/index.js";
+import {
+  createAlertRuleSchema,
+  ingestEventSchema,
+  issueListQuerySchema,
+  registerSchema,
+  updateAlertRuleSchema,
+  updateProjectSchema,
+} from "../src/index.js";
 
 describe("ingestEventSchema", () => {
   it("accepts a message alone", () => {
@@ -43,5 +50,33 @@ describe("API schemas", () => {
     expect(issueListQuerySchema.parse({ limit: "20", status: "RESOLVED" })).toEqual({ limit: 20, status: "RESOLVED" });
     expect(issueListQuerySchema.parse({}).limit).toBe(50);
     expect(issueListQuerySchema.safeParse({ limit: "1000" }).success).toBe(false);
+  });
+});
+
+describe("project and alert settings", () => {
+  it("writes website addresses the way browsers send them", () => {
+    const parse = (origin: string) => updateProjectSchema.safeParse({ allowedOrigins: [origin] }).data?.allowedOrigins?.[0];
+    expect(parse(" https://Shop.example.com/ ")).toBe("https://shop.example.com");
+    expect(parse("https://shop.example.com:443")).toBe("https://shop.example.com");
+    expect(parse("http://localhost:80")).toBe("http://localhost");
+    expect(parse("http://localhost:5174")).toBe("http://localhost:5174");
+    expect(parse("http://[::1]:5174")).toBe("http://[::1]:5174");
+    for (const bad of ["shop.example.com", "https://shop.example.com/cart", "https://*.example.com", "ftp://a.com", "https://a@b.com", "null", "http://:80"]) {
+      expect({ bad, parsed: parse(bad) }).toEqual({ bad, parsed: undefined });
+    }
+  });
+
+  it("accepts only web addresses for alerts, and does not reset missing fields in an update", () => {
+    expect(createAlertRuleSchema.parse({ url: "https://example.com/hook" })).toMatchObject({ onNew: true, onReturned: true, enabled: true });
+    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "example.com"]) {
+      expect(createAlertRuleSchema.safeParse({ url }).success).toBe(false);
+    }
+    expect(updateAlertRuleSchema.parse({ enabled: false })).toEqual({ enabled: false });
+  });
+
+  it("treats an empty environment or release as missing", () => {
+    const event = ingestEventSchema.parse({ message: "x", environment: " ", release: " 1.0 " });
+    expect(event.environment).toBeUndefined();
+    expect(event.release).toBe("1.0");
   });
 });

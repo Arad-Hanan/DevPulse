@@ -13,6 +13,8 @@ const toEvent = (row: EventRow): Event => ({
   browser: row.browser,
   url: row.url,
   payload: row.payload as Event["payload"],
+  environment: row.environment,
+  release: row.release,
   timestamp: row.timestamp.toISOString(),
 });
 
@@ -25,7 +27,7 @@ export async function listEvents(
   const issue = await getOwnedIssue(ownerId, issueId);
   // Raw SQL for the same reasons as in listIssues.
   const rows = await prisma.$queryRaw<EventRow[]>`
-    SELECT "id", "issueId", "message", "stackTrace", "browser", "url", "payload", "timestamp"
+    SELECT "id", "issueId", "message", "stackTrace", "browser", "url", "payload", "environment", "release", "timestamp"
     FROM "Event"
     WHERE "issueId" = ${issue.id}::uuid
       ${after ? Prisma.sql`AND ("timestamp", "id") < (${after.time}::timestamptz, ${after.id}::uuid)` : Prisma.empty}
