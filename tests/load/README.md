@@ -48,6 +48,26 @@ Each run also writes all its numbers to `results/`, which is not committed.
   - `INGEST_DAILY_MB` is set very high.
   - The `worker` scenario puts events straight into the queue, with the application's own code, because 10,000 events of one project would take 10 minutes to send.
 
+## Results of 2026-12-27, after two changes
+
+The results of the day before, further down, led to two changes. At most 3 charts are now calculated at once, and equal requests that wait share one result. The worker saves 20 events at once instead of 10, and each process may use 20 database connections instead of 10.
+
+Same computer, small, one API process and one worker, two runs of each scenario:
+
+| | Before | After |
+| --- | --- | --- |
+| 50 pages of the large project: chart p50 | 3.4 s | 0.2-0.3 s |
+| The same: issue list p50 | 1.5-2.0 s | 12-42 ms |
+| The same: failed page requests | 20-27 | 0 |
+| The same: refused events | 165 of 1,500 in one run | 0 |
+| Worker, 1,000 issues | 528-547/s | 733-776/s |
+| Worker, a new issue each time | 492-509/s | 702-714/s |
+| Worker, one issue | 336-342/s | 348-352/s |
+| 500 events/s: highest time until visible | 3.4 s | 142-157 ms |
+| 750 events/s: highest time until visible | 11.3-12.7 s | 3.5-4.1 s |
+
+Saving now keeps up until at least 500 events a second, and falls behind at 750. No event was missing. The other scenarios were not repeated.
+
 ## Results of 2026-12-26
 
 At version `857f098`, on a desktop with an AMD Ryzen 7 9800X3D (16 threads) and 64 GB, Windows 11, Docker Desktop with WSL 2.

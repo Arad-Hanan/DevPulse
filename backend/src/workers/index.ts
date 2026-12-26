@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { env } from "../config/env.js";
 import { publishIssueChanged } from "../lib/live.js";
 import { logger } from "../lib/logger.js";
+import { MAX_CONNECTIONS } from "../lib/prisma.js";
 import { EVENT_QUEUE, retryDelay, type EventJob } from "../queue/event-queue.js";
 import { startAlerts } from "./alerts.js";
 import { startRetention } from "./retention.js";
@@ -31,7 +32,8 @@ export function startWorkers(): RunningWorkers {
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const worker = new Worker<EventJob>(EVENT_QUEUE, (job) => processEvent(job.data), {
     connection,
-    concurrency: 10,
+    // Saving mostly waits for the disk. Each job needs a connection.
+    concurrency: MAX_CONNECTIONS,
     // The default of 1 would give an event up when its worker dies twice. Saving an event again is safe.
     maxStalledCount: 100,
     settings: { backoffStrategy: retryDelay },
