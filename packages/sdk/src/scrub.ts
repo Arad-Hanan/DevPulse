@@ -4,9 +4,9 @@ export const REMOVED = "[Removed]";
 const MARGIN = 2_000;
 
 /** Words after a secret's name that still describe the secret itself, unlike those in `tokenCount`. */
-const NEUTRAL_ENDING = /( (hash|value|header|string|text|plain|raw|confirm|confirmation|repeat|again))+$/;
+const NEUTRAL_ENDING = /( (hash|value|header|string|text|plain|raw|confirm|confirmation|repeat|again|v|old|new|current|previous|prod|production|staging|live|test|dev|base|pem))+$/;
 const SECRET_NAME =
-  /(password|passwd|passphrase|passcode|secret|token|authorization|cookie|credential|(api|private|secret|access|signing|encryption) ?key)s?$|\b(pass|pwd|jwt|raw headers)$/;
+  /(password|passwd|passphrase|passcode|secret|token|authorization|cookie|credential|(api|private|secret|access|signing|encryption|ssh) ?key)s?$|\b(pass|pwd|jwts?|auth|bearer|otp|raw headers)$/;
 const SECRET_PARAMETER = /^(key|sig)$|signature$/i;
 
 /** Compares whole words, so that `author` and `compass` are not mistaken for secrets. */
@@ -18,14 +18,29 @@ export function isSecretName(name: string): boolean {
     .toLowerCase()
     .replace(/[^a-z]+/g, " ")
     .trim();
-  return SECRET_NAME.test(words.replace(NEUTRAL_ENDING, ""));
+  const subject = words.replace(NEUTRAL_ENDING, "");
+  // Unusual capitals, as in `APIkey`, put the spaces in the wrong places.
+  return SECRET_NAME.test(subject) || SECRET_NAME.test(subject.replaceAll(" ", ""));
 }
 
-/** Decides by name and value: `hasPassword: true` and `totalTokens: 1500` are useful and harmless. */
+/** Decides by name and value: `hasPassword: true`, `totalTokens: 1500` and `tokens: { input: 5 }` are useful and harmless. */
 export function isSecret(name: string, value: unknown): boolean {
   if (value === null || value === undefined || typeof value === "boolean") return false;
-  if (typeof value === "number" && /s$/i.test(name)) return false;
+  if (typeof value === "number" && /s$|^(max|min|total)/i.test(name)) return false;
+  if (typeof value === "object") {
+    // Its contents are checked by their own names.
+    if (/auth$/i.test(name)) return false;
+    if (/tokens$/i.test(name) && holdsOnlyNumbers(value)) return false;
+  }
   return isSecretName(name);
+}
+
+function holdsOnlyNumbers(value: object): boolean {
+  try {
+    return !Array.isArray(value) && Object.values(value).every((item) => typeof item === "number");
+  } catch {
+    return false;
+  }
 }
 
 /** Removes `user:password@` and the values of parameters such as `?access_token=` from URLs in a text. */

@@ -128,7 +128,7 @@ await flush(2_000);
 
 ### Uncaught exceptions and unhandled rejections
 
-- An uncaught exception is reported, and the process ends as it would without the SDK: Node.js prints the error and exits with code 1. This is delayed by up to 2 seconds for delivery. Your other code keeps running during that time. The source line that Node.js prints above the error is one of the SDK, but the stack trace is the original one.
+- An uncaught exception is reported, and the process ends as it would without the SDK: Node.js prints the error and exits with code 1. This is delayed by up to 2 seconds for delivery. Your other code keeps running during that time. If it calls `process.exit()`, the error is still printed and the exit code is still 1. The source line that Node.js prints above the error is one of the SDK, but the stack trace is the original one.
 - If there is another `uncaughtException` handler, from you or another library, the error is reported and the rest is up to that handler. Call `await flush()` in it before `process.exit()`.
 - An unhandled rejection is reported when Node.js raises it as an uncaught exception, which is the default. It is not reported if you have your own `unhandledRejection` handler, or with `--unhandled-rejections=warn`, `warn-with-error-codes` or `none`. Call `captureException` in your own handler in these cases.
 
@@ -177,10 +177,10 @@ An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the dat
 
 These are replaced with `[Removed]`:
 
-- In the data you pass: values whose key names a secret, at any depth. Examples are `password`, `accessToken`, `client_secret`, `Authorization`, `cookie`, `x-api-key`, `privateKey`, `credentials` and `jwt`. Whole words are compared, so `tokenCount` and `author` stay. So do `true`, `false` and `null`, and numbers under a plural such as `totalTokens`.
+- In the data you pass: values whose key names a secret, at any depth. Examples are `password`, `accessToken`, `client_secret`, `Authorization`, `cookie`, `x-api-key`, `privateKey`, `credentials` and `jwt`. Endings such as `_old`, `_prod` and `V2` do not matter. Whole words are compared, so `tokenCount` and `author` stay. So do `true`, `false` and `null`, and numbers under a plural or a limit, such as `totalTokens` and `maxToken`.
 - In URLs, also inside messages and stack traces: `user:password@`, and parameters with such a name or named `key`, `sig` or `signature`.
 
-In Node.js, the user name in `/home/name`, `/Users/name` and `C:\Users\name` is replaced with `~` in all of these texts. The rest of the path stays, because DevPulse uses it to group errors. The same error on two developers' machines therefore still belongs to one issue if the rest of the path is the same.
+In Node.js, the user name in `/home/name`, `/Users/name` and `C:\Users\name` is replaced with `~` in all of these texts. The rest of the path stays, because DevPulse uses it to group errors. The same error on two developers' machines therefore still belongs to one issue if the rest of the path is the same. A route of your app such as `/home/settings` cannot be told apart from such a folder and becomes `/home/~`.
 
 ### Not removed
 
@@ -200,7 +200,8 @@ Anyone who opens your browser app can see the API key. It only permits sending e
 
 - An event is retried after a network failure, a response of 429 or 5xx, or 30 seconds without an answer. The original time of the error is kept.
 - The first retry comes after 5 to 7.5 seconds. The delay doubles up to 60 to 90 seconds. A longer `Retry-After` from the server is respected.
-- An event is given up after 8 attempts. Other refusals, such as 400, 401 and 413, are never retried.
+- An event is given up after 8 attempts, not counting those made by `flush`. Other refusals, such as 400, 401 and 413, are never retried.
+- If the endpoint redirects, for example from `http` to `https`, events may be lost and the console shows a warning. Use the final address.
 - While the server is unavailable, one request at a time checks whether it is back. New errors wait.
 - At most 60 events, or 2 MB, wait or are being sent. When that is full, **new events are dropped** and the oldest are kept, because the first errors are usually closest to the cause.
 - Waiting events are only kept in memory. They are lost when the page or process ends.

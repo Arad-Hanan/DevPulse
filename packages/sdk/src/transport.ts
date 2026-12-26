@@ -48,12 +48,13 @@ export function createTransport(
   /** Unlike the SDK's own pause, a wait that the server asked for is never cut short. */
   let serverPauseUntil = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let warnedAboutRedirect = false;
 
-  function sendWaiting(): void {
+  function sendWaiting(isFlush = false): void {
     clearTimeout(retryTimer);
     const pause = pausedUntil - performance.now();
     if (pause > 0) {
-      if (pending.length > 0) retryTimer = startBackgroundTimer(sendWaiting, pause);
+      if (pending.length > 0) retryTimer = startBackgroundTimer(() => sendWaiting(), pause);
       return;
     }
     // After a failure, a single event finds out whether the server is back.
@@ -61,7 +62,8 @@ export function createTransport(
     for (const event of pending) {
       if (inFlight >= limit) return;
       if (!event.sending) {
-        event.attempts += 1;
+        // Flushes are not counted, or a few of them during a short outage would use up all attempts.
+        if (!isFlush) event.attempts += 1;
         void attempt(event);
       }
     }
@@ -87,7 +89,13 @@ export function createTransport(
         referrerPolicy: "no-referrer",
         signal: abort.signal,
       });
-      if (response.ok) {
+      // After most redirects, fetch asks the new address with GET and without the event.
+      const lost = response.redirected && response.status !== 202;
+      if (lost && !warnedAboutRedirect) {
+        warnedAboutRedirect = true;
+        console.warn("[DevPulse] The endpoint redirects, so errors may be lost. Use the address that it redirects to.");
+      }
+      if (response.ok && !lost) {
         onSuccess(startedAt);
       } else {
         retry = response.status === 429 || response.status >= 500;
@@ -142,7 +150,7 @@ export function createTransport(
     flush(timeoutMs) {
       const deadline = performance.now() + timeoutMs;
       pausedUntil = serverPauseUntil;
-      sendWaiting();
+      sendWaiting(true);
       return new Promise((resolve) => {
         // Not a background timer: it is what keeps a Node.js process alive during the flush.
         const timer = setTimeout(finish, timeoutMs);
