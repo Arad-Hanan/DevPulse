@@ -28,3 +28,6 @@ Thumbs.db
 
 # Generated code
 backend/src/generated/
+
+# Agent worktrees
+/.claude/worktrees/
