@@ -4,6 +4,7 @@ import { useHasIssues, useIssues, useProject } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
 import { LiveStatus } from "../components/LiveStatus.js";
 import { Page } from "../components/Page.js";
+import { EnvironmentSelect } from "../features/issues/EnvironmentSelect.js";
 import { IssueList } from "../features/issues/IssueList.js";
 import { IssueSearch } from "../features/issues/IssueSearch.js";
 import { parseFilter, StatusFilter } from "../features/issues/StatusFilter.js";
@@ -13,6 +14,9 @@ import { EventStatsPanel } from "../features/stats/EventStatsPanel.js";
 import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 
 const BACK = { to: "/projects", label: "Projects" };
+
+/** The server refuses longer names, and none are stored. */
+const MAX_ENVIRONMENT = 100;
 
 /** The key resets the page's state when the address changes to another project. */
 export function ProjectPage() {
@@ -24,22 +28,22 @@ function ProjectContent({ projectId }: { projectId: string }) {
   const [params, setParams] = useSearchParams();
   const filter = parseFilter(params.get("status"));
   const search = params.get("search") ?? "";
-  const setSearch = useCallback(
-    (value: string) =>
-      setParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          if (value) next.set("search", value);
-          else next.delete("search");
-          return next;
-        },
-        { replace: true },
-      ),
+  const environment = (params.get("environment") ?? "").slice(0, MAX_ENVIRONMENT);
+  const setParam = useCallback(
+    (name: string, value: string, options?: { replace: boolean }) =>
+      setParams((previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      }, options),
     [setParams],
   );
+  const setSearch = useCallback((value: string) => setParam("search", value, { replace: true }), [setParam]);
+  const setEnvironment = (value: string) => setParam("environment", value);
   const project = useProject(projectId);
   const connected = useLiveUpdates(projectId);
-  const issues = useIssues(projectId, filter === "ALL" ? undefined : filter, search);
+  const issues = useIssues(projectId, filter === "ALL" ? undefined : filter, search, environment);
 
   const anyIssue = useHasIssues(projectId);
   const items = issues.data?.pages.flatMap((page) => page.items) ?? [];
@@ -66,17 +70,35 @@ function ProjectContent({ projectId }: { projectId: string }) {
       {hasIssues && <EventStatsPanel source="projects" id={projectId} />}
       <div className="list-controls">
         <StatusFilter current={filter} />
-        <IssueSearch value={search} onChange={setSearch} />
+        <div className="issue-filters">
+          <EnvironmentSelect projectId={projectId} value={environment} onChange={setEnvironment} />
+          <IssueSearch value={search} onChange={setSearch} />
+        </div>
       </div>
+      {environment && hasIssues && <p className="hint">The chart and the event counts include all environments.</p>}
       {issues.isPending && <p className="loading">Loading issues…</p>}
       {issues.isError && <ErrorMessage error={issues.error} onRetry={() => issues.refetch()} />}
       {issues.isSuccess && items.length === 0 && (
         <p className="empty">
-          {search
-            ? `No ${filter === "ALL" ? "" : `${STATUS_LABELS[filter].toLowerCase()} `}issues match “${search}”.`
-            : filter === "ALL"
+          {filter === "ALL" && !search && !environment
             ? "No errors received yet. Follow the steps under “Connect an app” to start sending them."
-            : `No ${STATUS_LABELS[filter].toLowerCase()} issues.`}
+            : [
+                "No",
+                filter !== "ALL" && STATUS_LABELS[filter].toLowerCase(),
+                "issues",
+                search && `match “${search}”`,
+                environment && `in “${environment}”`,
+              ]
+                .filter(Boolean)
+                .join(" ") + "."}
+          {environment && (
+            <>
+              {" "}
+              <button type="button" onClick={() => setEnvironment("")}>
+                Show all environments
+              </button>
+            </>
+          )}
         </p>
       )}
       {items.length > 0 && <IssueList issues={items} showStatus={filter === "ALL"} />}

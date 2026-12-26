@@ -12,6 +12,10 @@ export interface InitOptions {
   apiKey: string;
   /** Base URL of the DevPulse server, for example `https://devpulse.example.com`. */
   endpoint: string;
+  /** Where the app runs, such as "production". At most 100 characters. */
+  environment?: string | undefined;
+  /** The version of the app. At most 200 characters. */
+  release?: string | undefined;
   /**
    * Called with each event before it is sent. Return the event, changed or not, or null to drop it.
    * The event is also dropped when this throws or returns anything else, including a promise.
@@ -26,6 +30,8 @@ export interface DevPulseEvent {
   stackTrace?: string;
   browser?: string;
   url?: string;
+  environment?: string;
+  release?: string;
   /** When the error happened, as an ISO 8601 date. */
   timestamp: string;
   payload?: Record<string, unknown>;
@@ -54,6 +60,7 @@ export function createClient(platform: Platform): Client {
   const transports = new Map<string, Transport>();
   let transport: Transport | undefined;
   let beforeSend: InitOptions["beforeSend"];
+  let labels: Pick<DevPulseEvent, "environment" | "release"> = {};
   let busy = false;
   let warnedAboutHook = false;
 
@@ -87,6 +94,7 @@ export function createClient(platform: Platform): Client {
     const event = applyBeforeSend({
       ...details,
       ...context,
+      ...labels,
       timestamp: new Date().toISOString(),
       payload: context.payload || payload ? { ...context.payload, ...payload } : undefined,
     });
@@ -136,6 +144,7 @@ export function createClient(platform: Platform): Client {
         return false;
       }
       beforeSend = options.beforeSend;
+      labels = { environment: readLabel(options, "environment"), release: readLabel(options, "release") };
       // Kept for a repeated init, together with the events that wait in it.
       const destination = JSON.stringify([endpoint, apiKey]);
       transport = transports.get(destination) ?? createTransport(apiKey, endpoint, markReported);
@@ -152,6 +161,14 @@ export function createClient(platform: Platform): Client {
     },
     transports: () => transports.values(),
   };
+}
+
+/** A label only describes the error, so a wrong one is left out and errors are still reported. */
+function readLabel(options: InitOptions, name: "environment" | "release"): string | undefined {
+  const value = read(options, name);
+  if (typeof value === "string") return value;
+  if (value !== undefined && value !== null) console.warn(`[DevPulse] ${name} must be a string. It is ignored.`);
+  return undefined;
 }
 
 /** Copies the known fields, so that a careless hook does not lead to an event the server refuses. */
@@ -173,6 +190,8 @@ function toContract(event: unknown, originalTimestamp: string): IngestEventInput
     stackTrace: text("stackTrace", MAX_STACK),
     browser: text("browser", 500),
     url: text("url", 2_000),
+    environment: text("environment", 100),
+    release: text("release", 200),
     timestamp: Number.isNaN(time.getTime()) ? originalTimestamp : time.toISOString(),
     payload: payload === undefined || payload === null ? undefined : toRecord(toJsonUnchanged(payload)),
   };

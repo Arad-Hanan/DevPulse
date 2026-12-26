@@ -1,4 +1,5 @@
 import {
+  environmentsSchema,
   eventPageSchema,
   eventStatsSchema,
   issuePageSchema,
@@ -19,6 +20,7 @@ export const keys = {
   projects: ["projects"] as const,
   project: (id: string) => ["projects", id] as const,
   issues: (projectId: string) => ["issues", projectId] as const,
+  environments: (projectId: string) => ["environments", projectId] as const,
   issue: (id: string) => ["issue", id] as const,
   stats: (id: string) => ["stats", id] as const,
   events: (issueId: string) => ["events", issueId] as const,
@@ -89,16 +91,24 @@ export function useCreateProject() {
   });
 }
 
-export const useIssues = (projectId: string, status: IssueStatus | undefined, search: string) =>
+export const useIssues = (projectId: string, status: IssueStatus | undefined, search: string, environment: string) =>
   useInfiniteQuery({
-    queryKey: [...keys.issues(projectId), status ?? "ALL", search],
+    queryKey: [...keys.issues(projectId), status ?? "ALL", search, environment],
     queryFn: ({ pageParam }) =>
       request(
         issuePageSchema,
-        withCursor(`/projects/${encodeURIComponent(projectId)}/issues`, { status, search, cursor: pageParam }),
+        withCursor(`/projects/${encodeURIComponent(projectId)}/issues`, { status, search, environment, cursor: pageParam }),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
+  });
+
+/** Loaded at intervals and not on live updates, because a new environment is rare and finding it reads all issues. */
+export const useEnvironments = (projectId: string) =>
+  useQuery({
+    queryKey: keys.environments(projectId),
+    queryFn: () => request(environmentsSchema, `/projects/${encodeURIComponent(projectId)}/environments`),
+    refetchInterval: 30_000,
   });
 
 /** Whether the project has ever received an error. Checked once, when its page opens. */

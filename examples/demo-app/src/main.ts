@@ -36,7 +36,7 @@ const status = document.querySelector("#status")!;
 const buttons = document.querySelectorAll<HTMLButtonElement>("button[data-case]");
 
 if (apiKey) {
-  init({ apiKey, endpoint });
+  init({ apiKey, endpoint, environment: import.meta.env.MODE, release: "demo-1.0" });
 } else {
   document.querySelector<HTMLElement>("#missing-key")!.hidden = false;
 }

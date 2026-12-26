@@ -36,7 +36,7 @@ export function useLiveUpdates(projectId: string): boolean {
           );
         },
         onGap: () => {
-          for (const queryKey of [["issues"], ["issue"], ["events"], ["stats"]]) void client.invalidateQueries({ queryKey });
+          for (const queryKey of [["issues"], ["environments"], ["issue"], ["events"], ["stats"]]) void client.invalidateQueries({ queryKey });
         },
       }),
     [client, projectId],

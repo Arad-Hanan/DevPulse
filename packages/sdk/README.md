@@ -132,13 +132,66 @@ await flush(2_000);
 - If there is another `uncaughtException` handler, from you or another library, the error is reported and the rest is up to that handler. Call `await flush()` in it before `process.exit()`.
 - An unhandled rejection is reported when Node.js raises it as an uncaught exception, which is the default. It is not reported if you have your own `unhandledRejection` handler, or with `--unhandled-rejections=warn`, `warn-with-error-codes` or `none`. Call `captureException` in your own handler in these cases.
 
+## Environment and release
+
+Both are optional and are sent with each error. `environment` says where the app runs, and the dashboard can show only the issues seen in one environment. `release` is the version of your app, such as a version number or a Git commit.
+
+In a browser app, let the build tool fill them in. With Vite, `vite.config.ts` puts the current commit into the code:
+
+```ts
+import { execSync } from "node:child_process";
+import { defineConfig } from "vite";
+
+const release = execSync("git rev-parse --short HEAD").toString().trim();
+
+export default defineConfig({
+  define: { __RELEASE__: JSON.stringify(release) },
+});
+```
+
+`import.meta.env.MODE` is `production` after `vite build` and `development` in the development server:
+
+```ts
+import { init } from "@devpulse/sdk";
+
+declare const __RELEASE__: string;
+
+init({
+  apiKey: "your-project-api-key",
+  endpoint: "https://devpulse.example.com",
+  environment: import.meta.env.MODE,
+  release: __RELEASE__,
+});
+```
+
+In Node.js, use environment variables. One that is not set is simply left out:
+
+```ts
+import { init } from "@devpulse/sdk/node";
+
+init({
+  apiKey: process.env.DEVPULSE_API_KEY!,
+  endpoint: "https://devpulse.example.com",
+  environment: process.env.NODE_ENV,
+  release: process.env.APP_RELEASE,
+});
+```
+
+```sh
+NODE_ENV=production APP_RELEASE=$(git rev-parse --short HEAD) node server.js
+```
+
 ## Options
 
 | Option | Required | Description |
 | --- | --- | --- |
 | `apiKey` | Yes | The project's API key |
 | `endpoint` | Yes | Base URL of the DevPulse server |
+| `environment` | No | Where the app runs, such as `production`. At most 100 characters |
+| `release` | No | The version of the app. At most 200 characters |
 | `beforeSend` | No | Changes or drops events before they are sent |
+
+An `environment` or `release` that is not a string is ignored with a warning in the console. Errors are still reported.
 
 ### beforeSend
 
@@ -155,7 +208,7 @@ init({
 });
 ```
 
-An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the data passed to `captureException`), and in browsers `browser` and `url`. The message is usually repeated in `stackTrace`, so change both to remove something from it.
+An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the data passed to `captureException`), `environment` and `release` if they were set, and in browsers `browser` and `url`. The message is usually repeated in `stackTrace`, so change both to remove something from it.
 
 - It runs after the removal of secrets described below. What it returns is not checked for secrets again.
 - It must be synchronous. A promise counts as a failure.
@@ -169,7 +222,8 @@ An event has `type`, `message`, `stackTrace`, `timestamp` and `payload` (the dat
 | Error type, message and stack trace, including `cause` | Cookies, local storage and session storage |
 | Time of the error, and a random id for each event | Query strings and fragments in stack trace URLs |
 | The data you pass to `captureException` | Page content and form values |
-| Browser: page URL without query string and fragment | Host name, environment variables and process arguments |
+| The `environment` and `release` you pass to `init` | Host name, environment variables and process arguments |
+| Browser: page URL without query string and fragment | |
 | Browser: user agent | |
 | Node.js: version, platform and architecture, as `runtime` in the payload | |
 
@@ -198,7 +252,7 @@ Anyone who opens your browser app can see the API key. It only permits sending e
 
 ## Delivery
 
-- An event is retried after a network failure, a response of 429 or 5xx, or 30 seconds without an answer. The original time of the error is kept.
+- An event is retried after a network failure, a response of 429 or 5xx, or 30 seconds without an answer. The original time, environment and release of the error are kept.
 - The first retry comes after 5 to 7.5 seconds. The delay doubles up to 60 to 90 seconds. A longer `Retry-After` from the server is respected.
 - An event is given up after 8 attempts, not counting those made by `flush`. Other refusals, such as 400, 401 and 413, are never retried.
 - If the endpoint redirects, for example from `http` to `https`, events may be lost and the console shows a warning. Use the final address.

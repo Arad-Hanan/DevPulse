@@ -121,6 +121,16 @@ test.concurrent("reports an uncaught exception, prints it and exits with code 1"
   expect(events[0]!.stackTrace).toContain("app-");
 });
 
+test.concurrent("sends the environment and release from environment variables, and leaves out missing ones", async () => {
+  const { events } = await run(`
+    process.env.APP_ENV = "production";
+    init({ ...options, environment: process.env.APP_ENV, release: process.env.APP_RELEASE });
+    captureException(new Error("x"));
+    await flush();`);
+  expect(events[0]!.environment).toBe("production");
+  expect(events[0]!.release).toBeUndefined();
+});
+
 test.concurrent("sends nothing that identifies the machine by default", async () => {
   const { bodies, events } = await run("captureException(new Error('x')); await flush();");
   expect(Object.keys(JSON.parse(bodies[0]!)).sort()).toEqual(["id", "message", "payload", "stackTrace", "timestamp", "type"]);

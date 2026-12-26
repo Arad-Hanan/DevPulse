@@ -68,4 +68,10 @@ test("an error travels from the demo app to the dashboard, gets resolved, and re
 
   await variableError.click();
   await expect(issue.getByRole("cell", { name: "4", exact: true })).toBeVisible();
+
+  await page.getByLabel("Filter issues by environment").selectOption("development");
+  await expect(page).toHaveURL(/environment=development/);
+  await expect(issue).toHaveCount(1);
+  await page.goto(page.url().replace("development", "production"));
+  await expect(page.getByText("No unresolved issues in “production”.")).toBeVisible();
 });

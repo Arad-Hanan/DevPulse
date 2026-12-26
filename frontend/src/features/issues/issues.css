@@ -1,0 +1,2 @@
+.issue-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; max-width: 100%; }
+.environment { width: 12rem; max-width: 100%; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 0.45rem 0.8rem; text-overflow: ellipsis; }

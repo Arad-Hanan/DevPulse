@@ -13,6 +13,18 @@ export const EventDetails = ({ event }: { event: Event }) => (
       <dd>{event.url ?? "Not reported"}</dd>
       <dt>Browser</dt>
       <dd>{event.browser ?? "Not reported"}</dd>
+      {event.environment && (
+        <>
+          <dt>Environment</dt>
+          <dd>{event.environment}</dd>
+        </>
+      )}
+      {event.release && (
+        <>
+          <dt>Release</dt>
+          <dd>{event.release}</dd>
+        </>
+      )}
     </dl>
     <h3>Stack trace</h3>
     {event.stackTrace ? <pre tabIndex={0}>{event.stackTrace}</pre> : <p className="hint">This error had no stack trace.</p>}
