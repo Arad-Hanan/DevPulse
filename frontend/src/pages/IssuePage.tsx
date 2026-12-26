@@ -1,6 +1,7 @@
 import type { Event } from "@devpulse/shared";
 import { useState } from "react";
 import { useParams } from "react-router";
+import { isNotFound } from "../api/client.js";
 import { useEvents, useIssue } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
 import { Page } from "../components/Page.js";
@@ -22,11 +23,11 @@ function IssueContent({ projectId, issueId }: { projectId: string; issueId: stri
   const issue = useIssue(issueId);
   const events = useEvents(issueId);
   const [selected, setSelected] = useState<Event>();
-  useLiveUpdates(projectId);
+  useLiveUpdates(projectId, isNotFound(issue.error));
   const back = { to: `/projects/${projectId}`, label: "Issues" };
 
   if (issue.isPending) return <p className="loading">Loading issue…</p>;
-  if (issue.isError) {
+  if (!issue.data || isNotFound(issue.error)) {
     return (
       <Page title="Issue" back={back}>
         <ErrorMessage error={issue.error} onRetry={() => issue.refetch()} />

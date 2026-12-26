@@ -1,0 +1,16 @@
+.project-actions { display: flex; align-items: baseline; gap: 1.25rem; }
+
+.project-settings { max-width: 40rem; }
+.project-settings section { padding-bottom: 2rem; border-bottom: 1px solid var(--line); }
+.project-settings section:last-child { border-bottom: 0; }
+.project-settings form { display: grid; gap: 0.75rem; }
+.project-settings label { overflow-wrap: anywhere; }
+.project-settings textarea { width: 100%; font: inherit; font-weight: 400; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 0.45rem 0.8rem; resize: vertical; }
+.project-settings textarea[aria-invalid="true"] { border-color: var(--danger); }
+.project-settings .button-row { align-items: center; }
+.project-settings .hint { margin: 0; font-size: 0.9rem; }
+.project-settings .error { overflow-wrap: anywhere; }
+.project-settings .error:empty { display: none; }
+.project-settings button.danger { border-color: var(--danger); color: var(--danger); font-weight: 600; }
+.api-key { overflow-wrap: anywhere; }
+.confirm { margin-top: 1rem; padding: 0 1rem 1rem; border: 1px solid var(--danger); border-radius: 6px; }

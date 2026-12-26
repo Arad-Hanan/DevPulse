@@ -48,7 +48,7 @@ To monitor another app, see the [SDK documentation](packages/sdk/README.md).
 
 ## Alerts
 
-A project's settings page (`/projects/<id>/settings`) can hold up to 10 webhooks. Each is called when an issue is new, or when a resolved issue returns. The address of a Slack or Discord webhook works as it is.
+A project's settings page can hold up to 10 webhooks. Each is called when an issue is new, or when a resolved issue returns. The address of a Slack or Discord webhook works as it is.
 
 Other receivers get a JSON body with `reason`, `project`, `issue` and `url`, and these headers:
 

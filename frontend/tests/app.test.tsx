@@ -152,6 +152,37 @@ describe("dashboard", () => {
     expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("stops reconnecting when the project was deleted elsewhere", async () => {
+    const project$ = `GET /api/projects/${projectId}`;
+    const list = `/api/projects/${projectId}/issues`;
+    const found = { body: { items: [issue], nextCursor: null } };
+    const replies: Record<string, Reply> = {
+      "GET /api/auth/me": { body: user },
+      [project$]: { body: project },
+      [`GET ${list}?limit=1`]: found,
+      [`GET ${list}?status=UNRESOLVED`]: found,
+    };
+    fakeServer(replies);
+    open(`/projects/${projectId}`);
+    const sources: { onerror?: () => void }[] = [];
+    const close = vi.fn();
+    vi.stubGlobal("EventSource", class {
+      static CLOSED = 2;
+      readyState = 2;
+      onerror?: () => void;
+      close = close;
+      constructor() {
+        sources.push(this);
+      }
+    });
+    expect(await screen.findByRole("link", { name: issue.title })).toBeTruthy();
+    expect(close).not.toHaveBeenCalled();
+    replies[project$] = { status: 404, body: { error: { code: "not_found", message: "Project not found" } } };
+    act(() => sources[0]!.onerror!());
+    expect(await screen.findByText("Project not found")).toBeTruthy();
+    expect(close).toHaveBeenCalled();
+  });
+
   it("shows how to connect an app until the first error arrives", async () => {
     const list = `/api/projects/${projectId}/issues`;
     const empty = { body: { items: [], nextCursor: null } };

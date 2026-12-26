@@ -13,13 +13,14 @@ export function ProjectSettingsPage() {
   const back = { to: `/projects/${projectId}`, label: project.data?.name ?? "Project" };
   return (
     <Page title="Settings" back={back}>
-      {project.isError ? (
-        <ErrorMessage error={project.error} onRetry={() => project.refetch()} />
-      ) : (
+      {/* A failed reload in the background must not throw away what is being typed. */}
+      {project.data ? (
         <>
           <AlertSettings projectId={projectId} />
-          <ProjectSettings project={project.data} />
+          <ProjectSettings key={projectId} project={project.data} />
         </>
+      ) : (
+        <ErrorMessage error={project.error} onRetry={() => project.refetch()} />
       )}
     </Page>
   );

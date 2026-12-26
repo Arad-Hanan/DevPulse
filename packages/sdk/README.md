@@ -250,11 +250,13 @@ Keep these out of messages and data, or remove them with `beforeSend`. Long valu
 
 Anyone who opens your browser app can see the API key. It only permits sending events to your project, not reading anything.
 
+In the project's settings you can list the websites that may use the key, so that other websites cannot. This does not stop someone who writes their own program. If a key is misused, replace it there: the old one stops working immediately.
+
 ## Delivery
 
 - An event is retried after a network failure, a response of 429 or 5xx, or 30 seconds without an answer. The original time, environment and release of the error are kept.
 - The first retry comes after 5 to 7.5 seconds. The delay doubles up to 60 to 90 seconds. A longer `Retry-After` from the server is respected.
-- An event is given up after 8 attempts, not counting those made by `flush`. Other refusals, such as 400, 401 and 413, are never retried.
+- An event is given up after 8 attempts, not counting those made by `flush`. Other refusals, such as 400, 401, 403 and 413, are never retried.
 - If the endpoint redirects, for example from `http` to `https`, events may be lost and the console shows a warning. Use the final address.
 - While the server is unavailable, one request at a time checks whether it is back. New errors wait.
 - At most 60 events, or 2 MB, wait or are being sent. When that is full, **new events are dropped** and the oldest are kept, because the first errors are usually closest to the cause.

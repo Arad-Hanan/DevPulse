@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
+import { isNotFound } from "../api/client.js";
 import { useHasIssues, useIssues, useProject } from "../api/queries.js";
 import { ErrorMessage } from "../components/ErrorMessage.js";
 import { LiveStatus } from "../components/LiveStatus.js";
@@ -42,7 +43,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
   const setSearch = useCallback((value: string) => setParam("search", value, { replace: true }), [setParam]);
   const setEnvironment = (value: string) => setParam("environment", value);
   const project = useProject(projectId);
-  const connected = useLiveUpdates(projectId);
+  const connected = useLiveUpdates(projectId, isNotFound(project.error));
   const issues = useIssues(projectId, filter === "ALL" ? undefined : filter, search, environment);
 
   const anyIssue = useHasIssues(projectId);
@@ -52,7 +53,8 @@ function ProjectContent({ projectId }: { projectId: string }) {
   if (!hasIssues && (anyIssue.data || items.length > 0)) setHasIssues(true);
 
   if (project.isPending || anyIssue.isPending) return <p className="loading">Loading project…</p>;
-  if (project.isError) {
+  // A failed reload in the background is no reason to hide the page.
+  if (!project.data || isNotFound(project.error)) {
     return (
       <Page title="Project" back={BACK}>
         <ErrorMessage error={project.error} onRetry={() => project.refetch()} />
@@ -64,7 +66,12 @@ function ProjectContent({ projectId }: { projectId: string }) {
     <Page
       title={project.data.name}
       back={BACK}
-      actions={<LiveStatus connected={connected} />}
+      actions={
+        <div className="project-actions">
+          <LiveStatus connected={connected} />
+          <Link to={`/projects/${projectId}/settings`}>Settings</Link>
+        </div>
+      }
     >
       <ConnectApp project={project.data} defaultOpen={anyIssue.data === false} />
       {hasIssues && <EventStatsPanel source="projects" id={projectId} />}

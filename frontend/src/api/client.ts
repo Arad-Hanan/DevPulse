@@ -37,3 +37,6 @@ export async function request<T extends z.ZodType>(
 export async function requestNothing(path: string, method: string): Promise<void> {
   await send(path, method);
 }
+
+/** The thing does not exist (any more), or belongs to someone else. */
+export const isNotFound = (err: unknown) => err instanceof RequestError && err.status === 404;

@@ -6,6 +6,7 @@ import { LIVE_CHANNEL } from "../lib/live.js";
 import { logger } from "../lib/logger.js";
 import { redis } from "../lib/redis.js";
 
+const PROJECT_DELETED_CHANNEL = "project-deleted";
 const HEARTBEAT_MS = 25_000;
 // Reconnecting checks the session again, so a logged-out user does not keep an open stream.
 const MAX_STREAM_MS = 10 * 60_000;
@@ -17,11 +18,14 @@ let subscription: Promise<Redis> | undefined;
 async function subscribe(): Promise<Redis> {
   const connection = redis.duplicate();
   connection.on("error", (err) => logger.error({ err }, "Live updates connection error"));
-  connection.on("message", (_channel, text) => deliver(text));
+  connection.on("message", (channel, text) => {
+    if (channel === PROJECT_DELETED_CHANNEL) endStreams(streams.get(text));
+    else deliver(text);
+  });
   // Messages may be missed while disconnected. Browsers reload their data when they reconnect.
-  connection.on("close", endStreams);
+  connection.on("close", endAllStreams);
   try {
-    await connection.subscribe(LIVE_CHANNEL);
+    await connection.subscribe(LIVE_CHANNEL, PROJECT_DELETED_CHANNEL);
     return connection;
   } catch (err) {
     connection.disconnect();
@@ -67,13 +71,26 @@ export async function openStream(projectId: string, res: Response): Promise<void
   });
 }
 
-function endStreams(): void {
-  for (const projectStreams of streams.values()) for (const res of projectStreams) res.end();
+function endStreams(projectStreams: Iterable<Response> = []): void {
+  for (const res of projectStreams) res.end();
+}
+
+function endAllStreams(): void {
+  for (const projectStreams of streams.values()) endStreams(projectStreams);
+}
+
+/** Ends the streams of a deleted project in all server processes. If that fails, they end at their time limit. */
+export async function endProjectStreams(projectId: string): Promise<void> {
+  try {
+    await redis.publish(PROJECT_DELETED_CHANNEL, projectId);
+  } catch (err) {
+    logger.warn({ err }, "Could not end the live streams of a deleted project");
+  }
 }
 
 /** Without this, open streams would keep the server from shutting down. */
 export async function closeLiveStreams(): Promise<void> {
-  endStreams();
+  endAllStreams();
   const connection = await subscription?.catch(() => null);
   subscription = undefined;
   connection?.disconnect();

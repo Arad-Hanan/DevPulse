@@ -12,14 +12,18 @@ async function reload(client: QueryClient, queryKey: QueryKey): Promise<void> {
   await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
 }
 
-/** Reloads a project's issues and events when they change. Returns whether the connection is open. */
-export function useLiveUpdates(projectId: string): boolean {
+/**
+ * Reloads a project's issues and events when they change. Returns whether the connection is open.
+ * `gone` ends it when the project was deleted, because the connection would be refused again and again.
+ */
+export function useLiveUpdates(projectId: string, gone: boolean): boolean {
   const client = useQueryClient();
   const [connected, setConnected] = useState(true);
 
   useEffect(
-    () =>
-      connectLive(projectId, {
+    () => {
+      if (gone) return;
+      return connectLive(projectId, {
         onConnected: setConnected,
         onChanges: (issueIds) => {
           // Counting is heavier than listing, so charts follow at a slower pace.
@@ -36,10 +40,11 @@ export function useLiveUpdates(projectId: string): boolean {
           );
         },
         onGap: () => {
-          for (const queryKey of [["issues"], ["environments"], ["issue"], ["events"], ["stats"]]) void client.invalidateQueries({ queryKey });
+          for (const queryKey of [keys.project(projectId), ["issues"], ["environments"], ["issue"], ["events"], ["stats"]]) void client.invalidateQueries({ queryKey });
         },
-      }),
-    [client, projectId],
+      });
+    },
+    [client, projectId, gone],
   );
   return connected;
 }
