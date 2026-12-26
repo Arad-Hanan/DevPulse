@@ -95,6 +95,19 @@ describe("alert settings", () => {
     expect(checked(item.getByLabelText("New issues"))).toBe(true);
   });
 
+  it("keeps showing a change while another one is saved", async () => {
+    const patch: Reply = { body: rule };
+    fakeServer({ [`GET ${list}`]: { body: [rule] }, [`PATCH ${one}`]: patch });
+    const answer = fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method === "PATCH" ? new Promise(() => {}) : answer(url, init)));
+    open();
+    const item = within(await group());
+    await userEvent.click(item.getByLabelText("Turned on"));
+    await userEvent.click(item.getByLabelText("Returned issues"));
+    expect(checked(item.getByLabelText("Turned on"))).toBe(false);
+    expect(checked(item.getByLabelText("Returned issues"))).toBe(false);
+  });
+
   it("deletes only after a confirmation and then moves the focus to the heading", async () => {
     const rules: Reply = { body: [rule] };
     const calls = fakeServer({ [`GET ${list}`]: rules, [`DELETE ${one}`]: { status: 204, body: null } });

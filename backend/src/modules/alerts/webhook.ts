@@ -16,6 +16,16 @@ export interface Webhook {
   body: string;
 }
 
+export interface WebhookFailure {
+  /** Short, and safe to show to the user. */
+  message: string;
+  /** Set when the receiver asked to slow down. */
+  retryAfterMs?: number;
+}
+
+const DEFAULT_WAIT_MS = 60_000;
+const MAX_WAIT_MS = 60 * 60_000;
+
 class PrivateAddress extends Error {}
 
 const isAllowed = (address: string) => env.ALERTS_ALLOW_PRIVATE_ADDRESSES || isPublicAddress(address);
@@ -34,17 +44,31 @@ const checkedLookup: LookupFunction = (hostname, options, callback) => {
 export const sign = (secret: string, timestamp: string, body: string) =>
   `sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
 
-/** Returns null when the receiver accepted the request, or else a short reason that is safe to show to the user. */
-export async function sendWebhook(webhook: Webhook, timeoutMs = TIMEOUT_MS): Promise<string | null> {
+/** Returns null when the receiver accepted the request. */
+export async function sendWebhook(webhook: Webhook, timeoutMs = TIMEOUT_MS): Promise<WebhookFailure | null> {
   try {
-    const status = await post(webhook, timeoutMs);
-    return status >= 200 && status < 300 ? null : `The server answered with status ${status}`;
+    const { status, retryAfter } = await post(webhook, timeoutMs);
+    if (status >= 200 && status < 300) return null;
+    if (status === 429) return { message: "The server asked to slow down", retryAfterMs: waitTime(retryAfter) };
+    return { message: `The server answered with status ${status}` };
   } catch (err) {
-    return describe(err);
+    return { message: describe(err) };
   }
 }
 
-async function post({ url, secret, deliveryId, body }: Webhook, timeoutMs: number): Promise<number> {
+/** The header holds seconds or a date. */
+function waitTime(header: string | undefined): number {
+  const seconds = Number(header);
+  const ms = Number.isNaN(seconds) ? Date.parse(header ?? "") - Date.now() : seconds * 1_000;
+  return Math.ceil(Math.min(Math.max(Number.isNaN(ms) ? DEFAULT_WAIT_MS : ms, 1_000), MAX_WAIT_MS));
+}
+
+interface Answer {
+  status: number;
+  retryAfter: string | undefined;
+}
+
+async function post({ url, secret, deliveryId, body }: Webhook, timeoutMs: number): Promise<Answer> {
   const target = new URL(url);
   // Node does not look up addresses that are already numbers.
   const host = target.hostname.replace(/^\[|\]$/g, "");
@@ -68,8 +92,8 @@ async function post({ url, secret, deliveryId, body }: Webhook, timeoutMs: numbe
       },
     });
     req.on("response", (res) => {
-      resolve(res.statusCode ?? 0);
-      // The status is enough. Redirects are not followed, and the body is never read.
+      resolve({ status: res.statusCode ?? 0, retryAfter: res.headers["retry-after"] });
+      // The headers are enough. Redirects are not followed, and the body is never read.
       res.on("error", () => {});
       res.destroy();
     });

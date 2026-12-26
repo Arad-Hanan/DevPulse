@@ -17,7 +17,7 @@ export function CreateAlert({ projectId }: { projectId: string }) {
       <h3>Add an alert</h3>
       <label>
         Webhook address
-        <input name="url" type="url" required maxLength={2_000} autoComplete="off" placeholder="https://" />
+        <input name="url" type="url" required maxLength={2_000} autoComplete="off" placeholder="https://" readOnly={create.isPending} />
       </label>
       <fieldset>
         <legend>Send it when</legend>

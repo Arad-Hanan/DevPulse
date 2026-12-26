@@ -11,7 +11,7 @@ import { closeConnections } from "./helpers.js";
 // and only the workers started here live that far in the future.
 const YEAR_MS = 365 * 24 * 60 * 60 * 1_000;
 const DUE = new Date(Date.now() + 50 * YEAR_MS);
-const options = { clockOffsetMs: 51 * YEAR_MS, pollMs: 20, errorPauseMs: 20, retryDelaysMs: [0, 0] };
+const options = { clockOffsetMs: 51 * YEAR_MS, pollMs: 20, errorPauseMs: 20, retryDelaysMs: [0, 0], gapMs: 5 };
 
 afterAll(closeConnections);
 
@@ -132,7 +132,7 @@ describe("failures", () => {
     const rule = await addRule(receiver.url);
     await addAlerts(rule.id);
     vi.spyOn(prisma, "$queryRaw").mockRejectedValueOnce(new Error("No database"));
-    vi.spyOn(redis, "multi").mockImplementationOnce(() => {
+    vi.spyOn(redis, "set").mockImplementationOnce(() => {
       throw new Error("Redis is down");
     });
     start();
@@ -190,29 +190,56 @@ describe("a worker that dies while sending", () => {
 });
 
 describe("limits", () => {
-  it("sends a burst up to the limit, shared by all workers, and keeps the rest", async () => {
-    // Start early in a minute, so that the next one does not begin during the test.
-    const left = 60_000 - (Date.now() % 60_000);
-    if (left < 8_000) await new Promise((resolve) => setTimeout(resolve, left));
-    const receiver = await receive();
+  it("leaves a gap between the alerts of a rule, shared by all workers", async () => {
+    const times: number[] = [];
+    const receiver = await receive(() => (times.push(performance.now()), 200));
     const rule = await addRule(receiver.url);
-    const other = await addRule(receiver.url);
-    await addAlerts(rule.id, 12);
-    for (let i = 0; i < 2; i++) start({ maxPerMinute: 5 });
-    await waitFor(async () => expect(await count(rule.id, "SENT")).toBeGreaterThanOrEqual(4));
-    await addAlerts(other.id);
-    await waitFor(async () => expect(await count(other.id, "SENT")).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    // A worker that finds nothing left takes a place for a moment, so one fewer is possible.
-    expect(await count(rule.id, "SENT")).toBeLessThanOrEqual(5);
-    expect(await count(rule.id, "PENDING")).toBeGreaterThanOrEqual(7);
-    expect((await rows(rule.id)).every(({ attempts, status }) => attempts === (status === "SENT" ? 1 : 0))).toBe(true);
+    await addAlerts(rule.id, 4);
+    for (let i = 0; i < 3; i++) start({ gapMs: 300 });
+    await waitFor(async () => expect(await count(rule.id, "SENT")).toBe(4));
+    for (let i = 1; i < 4; i++) expect(times[i]! - times[i - 1]!).toBeGreaterThan(200);
+  });
 
-    // In the next minute the rest is sent.
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
-    await waitFor(async () => expect(await count(rule.id, "SENT")).toBeGreaterThanOrEqual(9));
-  }, 30_000);
+  it("waits as long as a receiver asks, without using up attempts", async () => {
+    const times: number[] = [];
+    const receiver = await receive((res, n) => {
+      times.push(performance.now());
+      if (n > 2) return 200;
+      res.writeHead(429, { "retry-after": "1" }).end();
+    });
+    const rule = await addRule(receiver.url);
+    await addAlerts(rule.id, 3);
+    start({ retryDelaysMs: [] });
+    await waitFor(async () => expect(await count(rule.id, "SENT")).toBe(3));
+    expect(times).toHaveLength(5);
+    expect(times[1]! - times[0]!).toBeGreaterThan(900);
+    expect((await rows(rule.id)).map(({ attempts }) => attempts)).toEqual([1, 1, 1]);
+  });
+
+  it("gives up on a receiver that has asked to wait for a day", async () => {
+    const receiver = await receive(() => 429);
+    const rule = await addRule(receiver.url);
+    await addAlerts(rule.id, 1, { createdAt: new Date(Date.now() - 25 * 60 * 60_000) });
+    start({ retryDelaysMs: [] });
+    await waitFor(async () => expect(await count(rule.id, "FAILED")).toBe(1));
+  });
+
+  it("keeps places for others when one user's receivers never answer", async () => {
+    const silent = await receive(() => {});
+    const receiver = await receive();
+    for (let i = 0; i < 8; i++) await addAlerts((await addRule(silent.url)).id, 3);
+    start();
+    await waitFor(() => expect(silent.received).toHaveLength(3));
+    const other = await createProject();
+    closers.push(() => prisma.project.delete({ where: { id: other.id } }));
+    const rule = await prisma.alertRule.create({ data: { projectId: other.id, url: receiver.url, secret: "x" } });
+    await prisma.alertDelivery.create({
+      data: { ruleId: rule.id, issueId: (await createIssue(other.id)).id, reason: "NEW", nextAttemptAt: DUE },
+    });
+    await waitFor(async () => expect(await count(rule.id, "SENT")).toBe(1));
+    expect(silent.received).toHaveLength(3);
+    await silent.close();
+  });
 
   it("sends nothing for a rule that is turned off or deleted", async () => {
     const receiver = await receive();

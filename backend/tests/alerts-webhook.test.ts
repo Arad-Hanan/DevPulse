@@ -33,8 +33,10 @@ async function rawServer(onData: (socket: net.Socket) => void) {
   });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 }
-const send = (url: string, timeoutMs?: number) =>
-  sendWebhook({ url, secret: "secret", deliveryId: "delivery-1", body: '{"text":"é"}' }, timeoutMs);
+const send = async (url: string, timeoutMs?: number) => {
+  const webhook = { url, secret: "secret", deliveryId: "delivery-1", body: '{"text":"é"}' };
+  return (await sendWebhook(webhook, timeoutMs))?.message ?? null;
+};
 const refusePrivate = () => vi.spyOn(env, "ALERTS_ALLOW_PRIVATE_ADDRESSES", "get").mockReturnValue(false);
 const PRIVATE = "The address is not on the public internet";
 

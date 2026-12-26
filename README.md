@@ -58,7 +58,7 @@ Other receivers get a JSON body with `reason`, `project`, `issue` and `url`, and
 | `X-DevPulse-Timestamp` | When the request was signed, in seconds since 1970 |
 | `X-DevPulse-Delivery` | Id of the alert. A receiver can get the same alert twice, with the same id |
 
-A failed alert is tried 6 times over about two and a half hours. Two optional settings are described in `backend/.env.example`: `DASHBOARD_URL` adds links to alerts, and `ALERTS_ALLOW_PRIVATE_ADDRESSES` decides whether alerts may call addresses inside your own network.
+A failed alert is tried 6 times over about two and a half hours. Alerts of one webhook are sent at least 2 seconds apart. When a receiver answers 429, the webhook waits as long as `Retry-After` says, and this does not count as a failed attempt. Two optional settings are described in `backend/.env.example`: `DASHBOARD_URL` adds links to alerts, and `ALERTS_ALLOW_PRIVATE_ADDRESSES` decides whether alerts may call addresses inside your own network.
 
 ## Tests
 

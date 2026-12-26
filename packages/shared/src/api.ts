@@ -41,15 +41,28 @@ export type User = z.infer<typeof userSchema>;
 export const createProjectSchema = z.object({ name: z.string().trim().min(1).max(100) });
 export type CreateProjectInput = z.input<typeof createProjectSchema>;
 
-/** An address such as "https://shop.example.com", written the way browsers send it. */
+// In browsers and Node.js alike, but not part of the language, so its types are not available here.
+declare const URL: new (text: string) => Record<
+  "protocol" | "username" | "password" | "hostname" | "pathname" | "search" | "hash" | "origin",
+  string
+>;
+
+/** An address such as "https://shop.example.com", turned into the form in which browsers send it. */
 const originSchema = z
   .string()
   .trim()
-  .toLowerCase()
   .max(300)
-  .regex(/^https?:\/\/[a-z0-9.\-:[\]]+\/?$/, "Use a website address without a path, such as https://shop.example.com")
-  .pipe(z.url("Not a valid website address"))
-  .transform((value) => value.replace(/\/$/, "").replace(/^(http:.*):80$|^(https:.*):443$/, "$1$2"));
+  .transform((text, ctx) => {
+    try {
+      const url = new URL(text);
+      const extra = url.username + url.password + url.pathname.slice(1) + url.search + url.hash;
+      if (/^https?:$/.test(url.protocol) && !extra && !url.hostname.includes("*")) return url.origin;
+    } catch {
+      // Not an address at all.
+    }
+    ctx.addIssue("Use a website address without a path, such as https://shop.example.com");
+    return z.NEVER;
+  });
 
 export const updateProjectSchema = z.object({
   name: createProjectSchema.shape.name.optional(),

@@ -64,9 +64,7 @@ async function waitForEventsBeingSaved(tx: Prisma.TransactionClient): Promise<vo
 }
 
 export function updateProject(ownerId: string, projectId: unknown, changes: UpdateProjectInput): Promise<Project> {
-  // The form in which browsers send it, also for unusual spellings such as "http://127.1".
-  const origins = changes.allowedOrigins?.map((address) => new URL(address).origin);
-  return changeProject(ownerId, projectId, { name: changes.name, allowedOrigins: origins && [...new Set(origins)] });
+  return changeProject(ownerId, projectId, changes);
 }
 
 export function replaceApiKey(ownerId: string, projectId: unknown): Promise<Project> {
@@ -80,6 +78,10 @@ export function replaceApiKey(ownerId: string, projectId: unknown): Promise<Proj
 export async function deleteProject(ownerId: string, projectId: unknown): Promise<void> {
   // The key stops working first, so that no new events arrive. Those in the queue may still be saved meanwhile.
   const { id } = await replaceApiKey(ownerId, projectId);
+
+  // Before the issues. Otherwise their waiting alerts could be locked in one order here, and in another by a user who
+  // is turning off a rule.
+  await prisma.alertRule.deleteMany({ where: { projectId: id } });
 
   let issueIds: string[];
   do {
