@@ -38,8 +38,16 @@ beforeAll(async () => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const bodies = received.get(id) ?? [];
-    received.set(id, [...bodies, body]);
+    if (body) received.set(id, [...bodies, body]);
     if (behaviour === "silent") return;
+    if (behaviour === "redirects") {
+      response.writeHead(request.method === "POST" ? 302 : 200, { location: request.url }).end("{}");
+      return;
+    }
+    if (behaviour === "recovers") {
+      response.writeHead(bodies.length < 9 ? 503 : 202).end("{}");
+      return;
+    }
     response.writeHead(behaviour === "refuses" ? 401 : behaviour === "busy" ? 503 : 202).end("{}");
   });
   server.listen(0);
@@ -54,7 +62,7 @@ afterAll(async () => {
 });
 
 interface RunOptions {
-  behaviour?: "accepts" | "silent" | "refuses" | "busy" | "down";
+  behaviour?: "accepts" | "silent" | "refuses" | "busy" | "down" | "redirects" | "recovers";
   flags?: string[];
   /** For comparing with what Node.js does on its own. */
   withoutInit?: boolean;
@@ -317,4 +325,34 @@ test("the published types and code do not refer to the private shared package", 
   for (const file of readdirSync(join(directory, "sdk"))) {
     expect(readFileSync(join(directory, "sdk", file), "utf8")).not.toContain("@devpulse/shared");
   }
+});
+
+test.concurrent.each([0, 3])("the app cannot hide a crash by calling process.exit(%i) during delivery", async (exitCode) => {
+  const { code, stdout, stderr } = await run(
+    `${throwLater} setTimeout(() => { console.log("done"); process.exit(${exitCode}); }, 300);`,
+    { behaviour: "silent" },
+  );
+  expect({ code, stdout }).toEqual({ code: 1, stdout: "done\n" });
+  expect(stderr.match(/TypeError: boom/g)).toHaveLength(1);
+});
+
+test.concurrent("many flushes during an outage do not use up the attempts", async () => {
+  const { bodies } = await run(
+    'captureException(new Error("x")); for (let i = 0; i < 10; i++) await flush(300);',
+    { behaviour: "recovers" },
+  );
+  expect(bodies).toHaveLength(10);
+});
+
+test.concurrent("warns once when the endpoint redirects", async () => {
+  const { stderr } = await run(
+    'captureException(new Error("x")); captureException(new Error("y")); await flush();',
+    { behaviour: "redirects" },
+  );
+  expect(stderr.match(/endpoint redirects/g)).toHaveLength(1);
+});
+
+test("shows the size of binary data instead of its content", async () => {
+  const { events } = await run('captureException(new Error("x"), { file: Buffer.alloc(50_000_000), orderId: 1 }); await flush();');
+  expect(events[0]!.payload).toMatchObject({ file: "[50000000 bytes]", orderId: 1 });
 });

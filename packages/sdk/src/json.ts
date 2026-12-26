@@ -16,7 +16,7 @@ export function read(source: object, key: PropertyKey): unknown {
 
 /** Query strings and fragments can hold tokens, and stack frames of inline scripts contain the page URL. */
 export function stripUrlQueries(text: string): string {
-  return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*?(?=(?::\d+){0,2}\)?(?:\s|$))/g, "$1");
+  return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*?(?=(?::\d+){0,2}\)*,?(?:\s|$))/g, "$1");
 }
 
 /** Copies any value into plain JSON of limited size, without likely secrets. Never throws. */
@@ -43,7 +43,8 @@ function copy(
     const limit = Math.max(remaining, 0);
     const cleaned = cleanAndCut(text, limit + 1, clean);
     const kept = cleaned.length > limit ? `${cleaned.slice(0, limit)}[Truncated]` : cleaned;
-    remaining -= kept.length;
+    // The quotes and the comma count too, or a long list of empty strings would have no limit.
+    remaining -= kept.length + 3;
     return kept;
   }
 
@@ -88,6 +89,8 @@ function copy(
       }
       return items;
     }
+    // Before toJSON, because Buffer uses it to turn every byte into a number.
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return `[${value.byteLength} bytes]`;
     if (typeof read(value, "toJSON") === "function") return convert((value as { toJSON(): unknown }).toJSON());
 
     // DOM nodes, Map, Window and similar: their contents are either invisible to Object.keys or page content.

@@ -708,3 +708,31 @@ test("cleans long hostile text quickly", () => {
   }
   expect(performance.now() - start).toBeLessThan(2_000);
 });
+
+test("recognises secrets with unusual capitals or endings, and keeps harmless numbers", () => {
+  const secret = ["APIkey", "OPENAI_APIkey", "JWTs", "accessTokenV2", "token_v2", "API_KEY_PROD", "SECRET_KEY_BASE", "passwordOld", "privateKeyPem", "sshKey", "auth", "bearer", "otp"];
+  const kept = {
+    tokens: { input: 5, output: 9 }, maxToken: 4000, auth: { method: "google" }, author: "dana", monkey: "x", version: "v2", latest: "x", bypass: "x",
+  };
+  const removed = { tokens: ["abc"], sessionTokens: { a: "abc" } };
+  const { payload, message } = capture(new Error("https://h/x?APIkey=LEAK&token_v2=LEAK&page=2"), {
+    kept, removed, list: Object.fromEntries(secret.map((name) => [name, "LEAK"])),
+  });
+  expect(message).toBe("https://h/x?APIkey=[Removed]&token_v2=[Removed]&page=2");
+  expect(payload!.kept).toEqual(kept);
+  expect(payload!.removed).toEqual({ tokens: "[Removed]", sessionTokens: "[Removed]" });
+  expect(payload!.list).toEqual(Object.fromEntries(secret.map((name) => [name, "[Removed]"])));
+});
+
+test("limits a long list of empty strings and keeps the other data", () => {
+  const { payload } = capture(new Error("x"), { orderId: 1, rows: Array(100_000).fill("") });
+  expect(payload!.orderId).toBe(1);
+  expect((payload!.rows as unknown[]).at(-1)).toBe("[Truncated]");
+});
+
+test("keeps the position in frames of evaluated code", () => {
+  const error = Object.assign(new Error("x"), {
+    stack: "Error: x\n    at eval (eval at f (http://h/a.js?v=1:3:4), <anonymous>:1:1)",
+  });
+  expect(capture(error).stackTrace).toContain("(http://h/a.js:3:4), <anonymous>:1:1)");
+});

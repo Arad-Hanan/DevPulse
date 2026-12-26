@@ -1,4 +1,6 @@
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
+import { writeSync } from "node:fs";
+import { inspect } from "node:util";
 import { createClient, type InitOptions } from "./client.js";
 import { installHandlers } from "./handlers.js";
 import { hideUserNames, scrubUrls } from "./scrub.js";
@@ -69,12 +71,23 @@ function onUncaughtMonitor(error: unknown): void {
 function onUncaught(error: unknown): void {
   if (ending || appHandlesError) return;
   ending = true;
+  /** The app may call process.exit() during the wait, which must not make the crash look like a success. */
+  const onExit = () => {
+    process.exitCode = 1;
+    try {
+      writeSync(2, `Uncaught ${inspect(error)}\n`);
+    } catch {
+      // Nobody is reading the output.
+    }
+  };
+  process.prependListener("exit", onExit);
   void flush().then(() => {
     // Raising the error again without the SDK's handlers lets Node.js print it and exit in its own way.
     // Not as a rejection, because some --unhandled-rejections modes would only warn about it.
     setImmediate(() => {
       // Removed only now, or another error could get in between and be printed instead.
       removeHandlers();
+      process.off("exit", onExit);
       // Other monitors have seen this error already.
       process.removeAllListeners("uncaughtExceptionMonitor");
       throw error; // The app's own error, raised again by the DevPulse SDK after reporting it.
