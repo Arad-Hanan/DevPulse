@@ -1,4 +1,4 @@
-# Runs DevPulse in production. See "Deployment" in README.md.
+# Runs DevPulse in production. See docs/deployment.md.
 name: devpulse-production
 
 x-service: &service
