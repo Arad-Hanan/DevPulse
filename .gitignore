@@ -35,6 +35,8 @@ backend/src/generated/
 # Browser test output
 test-results/
 playwright-report/
+/e2e/.dist/
+/e2e/.vite/
 
 # Packed packages
 *.tgz

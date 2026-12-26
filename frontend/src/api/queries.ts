@@ -98,6 +98,18 @@ export const useIssues = (projectId: string, status: IssueStatus | undefined) =>
     getNextPageParam: (page) => page.nextCursor,
   });
 
+/** Whether the project has ever received an error. Checked once, when its page opens. */
+export const useHasIssues = (projectId: string) =>
+  useQuery({
+    queryKey: ["has-issues", projectId],
+    queryFn: async () => {
+      const page = await request(issuePageSchema, `/projects/${encodeURIComponent(projectId)}/issues?limit=1`);
+      return page.items.length > 0;
+    },
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
 export const useIssue = (id: string) =>
   useQuery({ queryKey: keys.issue(id), queryFn: () => request(issueSchema, `/issues/${encodeURIComponent(id)}`) });
 

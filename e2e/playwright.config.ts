@@ -15,7 +15,8 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: "npx vite --port 5183",
+      // The built dashboard, which is what users get. It also runs alongside a development server.
+      command: "npx vite build --outDir ../e2e/.dist --emptyOutDir && npx vite preview --outDir ../e2e/.dist --port 5183 --strictPort",
       cwd: "../frontend",
       env: { API_URL },
       url: DASHBOARD_URL,
