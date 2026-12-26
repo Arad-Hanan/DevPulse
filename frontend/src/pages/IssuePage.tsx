@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { useParams } from "react-router";
+import { useEvents, useIssue } from "../api/queries.js";
+import { ErrorMessage } from "../components/ErrorMessage.js";
+import { Page } from "../components/Page.js";
+import { Time } from "../components/Time.js";
+import { EventDetails } from "../features/issues/EventDetails.js";
+import { StatusActions } from "../features/issues/StatusActions.js";
+import { STATUS_LABELS } from "../features/issues/status.js";
+import { fullTime } from "../lib/time.js";
+
+export function IssuePage() {
+  const { projectId = "", issueId = "" } = useParams();
+  const issue = useIssue(issueId);
+  const events = useEvents(issueId);
+  const [selectedId, setSelectedId] = useState<string>();
+  const back = { to: `/projects/${projectId}`, label: "Issues" };
+
+  if (issue.isPending) return <p className="loading">Loading issue…</p>;
+  if (issue.isError) {
+    return (
+      <Page title="Issue" back={back}>
+        <ErrorMessage error={issue.error} onRetry={() => issue.refetch()} />
+      </Page>
+    );
+  }
+
+  const items = events.data?.pages.flatMap((page) => page.items) ?? [];
+  const selected = items.find((event) => event.id === selectedId) ?? items[0];
+  return (
+    <Page title={issue.data.title} back={back} actions={<StatusActions issue={issue.data} />}>
+      <dl className="summary">
+        <div>
+          <dt>Status</dt>
+          <dd>{STATUS_LABELS[issue.data.status]}</dd>
+        </div>
+        <div>
+          <dt>Events</dt>
+          <dd>{issue.data.count.toLocaleString("en")}</dd>
+        </div>
+        <div>
+          <dt>First seen</dt>
+          <dd>
+            <Time value={issue.data.firstSeen} />
+          </dd>
+        </div>
+        <div>
+          <dt>Last seen</dt>
+          <dd>
+            <Time value={issue.data.lastSeen} />
+          </dd>
+        </div>
+      </dl>
+      {events.isPending && <p className="loading">Loading occurrences…</p>}
+      {events.isError && <ErrorMessage error={events.error} onRetry={() => events.refetch()} />}
+      {selected && <EventDetails event={selected} />}
+      {items.length > 0 && (
+        <section aria-labelledby="occurrences">
+          <h2 id="occurrences">Occurrences</h2>
+          <ul className="occurrences">
+            {items.map((event) => (
+              <li key={event.id}>
+                <button type="button" aria-pressed={event.id === selected?.id} onClick={() => setSelectedId(event.id)}>
+                  <span>{fullTime(event.timestamp)}</span>
+                  <span className="occurrence-message">{event.message}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {events.hasNextPage && (
+            <button type="button" onClick={() => events.fetchNextPage()} disabled={events.isFetching}>
+              Load more
+            </button>
+          )}
+        </section>
+      )}
+    </Page>
+  );
+}
