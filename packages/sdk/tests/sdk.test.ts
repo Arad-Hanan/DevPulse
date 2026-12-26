@@ -1,5 +1,6 @@
 import { ingestEventSchema, type IngestEvent } from "@devpulse/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { DevPulseEvent, InitOptions } from "../src/index.js";
 
 type Sdk = typeof import("../src/index.js");
 
@@ -11,6 +12,8 @@ let listeners: [string, EventListener][];
 beforeEach(async () => {
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 202 });
   vi.stubGlobal("fetch", fetchMock);
+  // No jitter, so that tests know when a retry happens.
+  vi.spyOn(Math, "random").mockReturnValue(0);
   listeners = [];
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: unknown) => {
@@ -345,21 +348,21 @@ test.each([1, 30_000])("does not loop when the app reports its failed requests a
   sdk.init(options);
   sdk.captureException(new Error("x"));
   await vi.advanceTimersByTimeAsync(600_000);
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  // About one request a minute, whatever the wrapper reports.
+  expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(15);
 });
 
-test("sends again after the pause that follows a failure", async () => {
+test.each([400, 401])("does not loop when the app reports each %i response", async (status) => {
   vi.useFakeTimers();
-  fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+  fetchMock.mockImplementation(async () => {
+    await Promise.resolve();
+    sdk.captureException(new Error("request failed"));
+    return { ok: false, status };
+  });
   sdk.init(options);
-  sdk.captureException(new Error("1"));
-  await vi.advanceTimersByTimeAsync(4_000);
-  sdk.captureException(new Error("2"));
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-
-  await vi.advanceTimersByTimeAsync(1_000);
-  sdk.captureException(new Error("3"));
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(15);
 });
 
 test("limits open requests when the server does not answer", () => {
@@ -380,7 +383,12 @@ test("limits an error that repeats in a loop, and still reports other errors", (
 test("allows 20 identical and 60 total errors a minute", async () => {
   vi.useFakeTimers();
   const { createThrottle } = await import("../src/throttle.js");
-  const allow = createThrottle();
+  const throttle = createThrottle();
+  const allow = (key: string) => {
+    const allowed = throttle.allows(key);
+    if (allowed) throttle.count(key);
+    return allowed;
+  };
   const count = (times: number, key: (index: number) => string) =>
     Array.from({ length: times }, (_, index) => allow(key(index))).filter(Boolean).length;
   expect(count(100, () => "same")).toBe(20);
@@ -395,4 +403,304 @@ test("does not split errors without a position by page, and ignores ResizeObserv
   expect(fetchMock).not.toHaveBeenCalled();
   throwUncaught(undefined, { message: "Script error.", filename: location.href, lineno: 0 });
   expect(sent().stackTrace).toBeUndefined();
+});
+
+const messages = () => fetchMock.mock.calls.map((_, index) => sent(index).message);
+const respond = (status: number, headers: Record<string, string> = {}) => ({
+  ok: status < 300,
+  status,
+  headers: new Headers(headers),
+});
+
+test.each([
+  ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ["429", async () => respond(429)],
+  ["500", async () => respond(500)],
+  ["503", async () => respond(503)],
+])("retries after %s with the original timestamp", async (_name, failure) => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementationOnce(failure);
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(request(1).body).toBe(request(0).body);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test.each([400, 401, 413])("never retries %i", async (status) => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(respond(status));
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("tries with growing delays and gives an event up after 8 attempts", async () => {
+  vi.useFakeTimers();
+  const start = performance.now();
+  const times: number[] = [];
+  fetchMock.mockImplementation(async () => {
+    times.push(Math.round((performance.now() - start) / 1_000));
+    return respond(503);
+  });
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(times).toEqual([0, 5, 15, 35, 75, 135, 195, 255]);
+});
+
+test("adds jitter to the delay", async () => {
+  vi.useFakeTimers();
+  vi.mocked(Math.random).mockReturnValue(0.8);
+  fetchMock.mockResolvedValueOnce(respond(503));
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(6_999);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ["seconds", () => "40"],
+  ["a date", () => new Date(Date.now() + 40_000).toUTCString()],
+])("honours Retry-After in %s, also when the page is hidden", async (_name, header) => {
+  vi.useFakeTimers({ now: 1_800_000_000_000 });
+  fetchMock.mockResolvedValueOnce(respond(429, { "retry-after": header() }));
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(39_000);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("sends one request at a time while the server is down, then everything that waited", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(respond(503));
+  sdk.init(options);
+  sdk.captureException(new Error("0"));
+  await vi.advanceTimersByTimeAsync(1);
+  for (let index = 1; index <= 10; index++) sdk.captureException(new Error(String(index)));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(messages()).toEqual(["0", "0"]);
+
+  fetchMock.mockClear().mockResolvedValue(respond(202));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(messages()).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+});
+
+test("a burst that fails together counts as one failure", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(respond(503));
+  sdk.init(options);
+  for (let index = 0; index < 10; index++) sdk.captureException(new Error(String(index)));
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(fetchMock).toHaveBeenCalledTimes(10);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(11);
+});
+
+test("keeps the oldest 60 events and drops newer ones", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(respond(429, { "retry-after": "120" }));
+  sdk.init(options);
+  for (let index = 0; index < 50; index++) sdk.captureException(new Error(String(index)));
+  await vi.advanceTimersByTimeAsync(61_000);
+  for (let index = 50; index < 100; index++) sdk.captureException(new Error(String(index)));
+
+  fetchMock.mockClear().mockResolvedValue(respond(202));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(messages()).toEqual(Array.from({ length: 60 }, (_, index) => String(index)));
+});
+
+test("gives up on a request without an answer after 30 seconds and retries it", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockImplementationOnce(
+    (_url: string, { signal }: RequestInit) =>
+      new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))),
+  );
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(34_999);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("a repeated init keeps waiting events", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValueOnce(respond(503));
+  sdk.init(options);
+  sdk.captureException(new Error("x"));
+  await vi.advanceTimersByTimeAsync(1);
+  sdk.init(options);
+  sdk.init({ ...options, apiKey: "key-2" });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(request(1).headers).toMatchObject({ "x-api-key": "key-1" });
+});
+
+test("tries waiting events once more when the page is hidden, within the keepalive limit", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(respond(503));
+  sdk.init(options);
+  for (let index = 0; index < 4; index++) sdk.captureException(new Error(String(index)), { text: "x".repeat(25_000) });
+  await vi.advanceTimersByTimeAsync(1);
+
+  fetchMock.mockClear().mockReturnValue(new Promise(() => {}));
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(fetchMock).not.toHaveBeenCalled();
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("pagehide"));
+  expect(messages()).toEqual(["0", "1"]);
+  expect([0, 1].map((index) => request(index).keepalive)).toEqual([true, true]);
+});
+
+test("a second copy of the module, as after hot reload, replaces the handlers of the first", async () => {
+  sdk.init(options);
+  vi.resetModules();
+  const copy: Sdk = await import("../src/index.js");
+  copy.init(options);
+  copy.init(options);
+  throwUncaught(new Error("once"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  sdk.init(options);
+  throwUncaught(new Error("again"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+const initWithHook = (beforeSend: unknown) =>
+  sdk.init({ ...options, beforeSend: beforeSend as InitOptions["beforeSend"] });
+
+test("beforeSend can change an event, after secrets were removed", () => {
+  const seen: unknown[] = [];
+  initWithHook((event: DevPulseEvent) => {
+    seen.push(event.payload);
+    return { ...event, message: "changed", url: undefined, payload: { ...event.payload, big: 5n }, unknown: 1 };
+  });
+  sdk.captureException(new Error("x"), { password: "hunter2" });
+  expect(seen).toEqual([{ password: "[Removed]" }]);
+  expect(sent()).toMatchObject({ message: "changed", payload: { password: "[Removed]", big: "5" } });
+  expect(sent().url).toBeUndefined();
+  expect(request().body).not.toContain("unknown");
+});
+
+test("beforeSend can drop events, which then do not count towards the limits", () => {
+  initWithHook((event: DevPulseEvent) => (event.message === "noise" ? null : event));
+  for (let index = 0; index < 100; index++) sdk.captureException(new Error("noise"));
+  sdk.captureException(new Error("signal"));
+  expect(messages()).toEqual(["signal"]);
+});
+
+test.each([
+  ["throws", () => { throw new Error("private detail"); }],
+  ["returns nothing", () => undefined],
+  ["returns true", () => true],
+  ["returns an event without a message", (event: DevPulseEvent) => ({ ...event, message: undefined })],
+  ["is asynchronous", async (event: DevPulseEvent) => event],
+  ["rejects", async () => { throw new Error("private detail"); }],
+])("drops the event and warns once when beforeSend %s", async (_name, hook) => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  initWithHook(hook);
+  sdk.captureException(new Error("1"));
+  sdk.captureException(new Error("2"));
+  // An unhandled rejection here would fail the test run.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls)).not.toContain("private detail");
+});
+
+test("refuses a beforeSend that is not a function", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  initWithHook("remove the emails");
+  sdk.captureException(new Error("x"));
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("a hook that returns a careless event does not make the server refuse it", () => {
+  initWithHook((event: DevPulseEvent) => ({ ...event, type: "T".repeat(500), url: 5, timestamp: "yesterday", payload: [1] }));
+  sdk.captureException(new Error("x"));
+  expect(sent()).toMatchObject({ type: "T".repeat(200), payload: { value: [1] } });
+  expect(Date.parse(sent().timestamp!)).toBeGreaterThan(Date.now() - 5_000);
+});
+
+test("removes likely secrets from extra at any depth and keeps similar names", () => {
+  const secret = "s3cr3t";
+  const kept = {
+    tokenCount: 5,
+    totalTokens: 1500,
+    author: "Ann",
+    authorId: "a-1",
+    hasPassword: true,
+    password: null,
+    passwordResetUrl: "/reset",
+    cookieConsent: "all",
+    secretary: "Bob",
+    compass: "north",
+    tokenizer: "bpe",
+    apiKeyId: "key-1",
+    publicKey: "pk",
+    key: "Enter",
+  };
+  const { payload } = capture(new Error("x"), {
+    kept,
+    password: secret,
+    newPassword2: secret,
+    DB_PASS: secret,
+    accessToken: secret,
+    refresh_token: secret,
+    accesstoken: secret,
+    "x-api-key": secret,
+    APIKey: secret,
+    clientSecret: secret,
+    passwordHash: secret,
+    pin: { userPassword: 1234 },
+    list: [{ headers: { Authorization: `Bearer ${secret}`, Cookie: secret, "set-cookie": [secret] } }],
+    credentials: { user: "ann", value: secret },
+    rawHeaders: ["Authorization", secret],
+  });
+  expect(payload!.kept).toEqual(kept);
+  expect(payload!.pin).toEqual({ userPassword: "[Removed]" });
+  expect(request().body).not.toContain(secret);
+  expect(request().body).not.toContain("1234");
+});
+
+test("removes credentials inside URLs from messages, stacks and extra", () => {
+  const event = capture(new Error("connect postgres://app:s3cr3t@db:5432/shop failed"), {
+    link: "https://a.test/reset?id=7&reset_token=s3cr3t&page=2#access_token=s3cr3t",
+    json: '{"site":"http://a.test","email":"ann@b.test"}',
+    cause: new Error("redis://:s3cr3t@cache"),
+  });
+  expect(event.message).toBe("connect postgres://[Removed]@db:5432/shop failed");
+  expect(event.payload).toMatchObject({
+    link: "https://a.test/reset?id=7&reset_token=[Removed]&page=2#access_token=[Removed]",
+    json: '{"site":"http://a.test","email":"ann@b.test"}',
+  });
+  expect(request().body).not.toContain("s3cr3t");
+});
+
+test("a secret at the point where a long text is cut does not slip through", () => {
+  const event = capture(new Error(`${"m".repeat(1_985)} https://ann:s3cr3t@a.test`));
+  expect(event.message).not.toContain("s3");
+});
+
+test("cleans long hostile text quickly", () => {
+  const start = performance.now();
+  for (const part of ["A", "://", "?a", "/home/", "C:\\Users\\", "a b", "-"]) {
+    sdk.init(options);
+    const text = part.repeat(200_000);
+    sdk.captureException(new Error(text), { text, [text]: 1 });
+  }
+  expect(performance.now() - start).toBeLessThan(2_000);
 });

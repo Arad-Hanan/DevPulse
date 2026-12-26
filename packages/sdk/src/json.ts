@@ -1,3 +1,5 @@
+import { cleanAndCut, isSecret, REMOVED } from "./scrub.js";
+
 const MAX_DEPTH = 8;
 const MAX_CHARACTERS = 30_000;
 
@@ -17,13 +19,30 @@ export function stripUrlQueries(text: string): string {
   return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*?(?=(?::\d+){0,2}\)?(?:\s|$))/g, "$1");
 }
 
-/** Copies any value into plain JSON of limited size. Never throws. */
-export function toJson(input: unknown): Json {
+/** Copies any value into plain JSON of limited size, without likely secrets. Never throws. */
+export function toJson(input: unknown, clean: (text: string) => string): Json {
+  return copy(input, MAX_CHARACTERS, clean, isSecret);
+}
+
+/** For data that beforeSend returned: its author has the last word on the content, so only the form is ensured. */
+export function toJsonUnchanged(input: unknown): Json {
+  // The limit is higher because markers such as "[Truncated]" were added to data that was at the limit already.
+  return copy(input, 2 * MAX_CHARACTERS, (text) => text, () => false);
+}
+
+function copy(
+  input: unknown,
+  maxCharacters: number,
+  clean: (text: string) => string,
+  isRemoved: (key: string, value: unknown) => boolean,
+): Json {
   const ancestors = new Set<object>();
-  let remaining = MAX_CHARACTERS;
+  let remaining = maxCharacters;
 
   function cut(text: string): string {
-    const kept = text.length > remaining ? `${text.slice(0, Math.max(remaining, 0))}[Truncated]` : text;
+    const limit = Math.max(remaining, 0);
+    const cleaned = cleanAndCut(text, limit + 1, clean);
+    const kept = cleaned.length > limit ? `${cleaned.slice(0, limit)}[Truncated]` : cleaned;
     remaining -= kept.length;
     return kept;
   }
@@ -55,7 +74,7 @@ export function toJson(input: unknown): Json {
       return {
         name: convert(read(value, "name")),
         message: convert(read(value, "message")),
-        stack: typeof stack === "string" ? cut(stripUrlQueries(stack.slice(0, MAX_CHARACTERS))) : null,
+        stack: typeof stack === "string" ? cut(stripUrlQueries(stack.slice(0, maxCharacters))) : null,
       };
     }
     if (Array.isArray(value)) {
@@ -87,7 +106,7 @@ export function toJson(input: unknown): Json {
       } catch {
         item = "[Unreadable]";
       }
-      if (item !== undefined) entries.push([cut(key), convert(item)]);
+      if (item !== undefined) entries.push([cut(key), isRemoved(key, item) ? REMOVED : convert(item)]);
     }
     return Object.fromEntries(entries);
   }
