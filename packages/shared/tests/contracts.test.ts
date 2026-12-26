@@ -4,6 +4,7 @@ import {
   ingestEventSchema,
   issueListQuerySchema,
   registerSchema,
+  sourceMapUploadSchema,
   updateAlertRuleSchema,
   updateProjectSchema,
 } from "../src/index.js";
@@ -81,5 +82,25 @@ describe("project and alert settings", () => {
     const event = ingestEventSchema.parse({ message: "x", environment: " ", release: " 1.0 " });
     expect(event.environment).toBeUndefined();
     expect(event.release).toBe("1.0");
+  });
+});
+
+describe("sourceMapUploadSchema", () => {
+  const file = (value: string) => sourceMapUploadSchema.safeParse({ release: "1", file: value }).data?.file;
+
+  it("writes paths in one way and refuses those that lead elsewhere", () => {
+    expect(file("assets\\index.js")).toBe("assets/index.js");
+    expect(file("./assets/index.js")).toBe("assets/index.js");
+    expect(file("/index.js")).toBe("index.js");
+    for (const bad of ["", "/", "a//b.js", "../a.js", "a/../b.js", "a\0.js", "\ud800.js", "a".repeat(501)]) {
+      expect({ bad, parsed: file(bad) }).toEqual({ bad, parsed: undefined });
+    }
+  });
+
+  it("reads the release like that of an event", () => {
+    const release = ` ${"r".repeat(300)}`;
+    expect(sourceMapUploadSchema.parse({ release, file: "a.js" }).release).toBe(
+      ingestEventSchema.parse({ message: "x", release }).release,
+    );
   });
 });

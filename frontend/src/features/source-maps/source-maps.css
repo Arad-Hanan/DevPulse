@@ -1,0 +1,4 @@
+.stack-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; margin-top: 1.25rem; }
+.stack-head h3 { margin: 0; }
+.stack-hint { margin-top: 0; overflow-wrap: anywhere; }
+.project-settings p.source-map-usage { margin: 1rem 0 0.75rem; }

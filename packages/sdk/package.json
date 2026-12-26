@@ -7,6 +7,9 @@
     "dist"
   ],
   "sideEffects": false,
+  "bin": {
+    "devpulse-upload": "./dist/upload.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

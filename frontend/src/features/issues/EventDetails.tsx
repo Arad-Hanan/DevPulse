@@ -1,9 +1,10 @@
 import type { Event } from "@devpulse/shared";
 import { shorten } from "../../lib/text.js";
 import { fullTime } from "../../lib/time.js";
+import { StackTrace } from "../source-maps/StackTrace.js";
 
 // Reported URLs come from outside, so they are shown as text and never as links.
-export const EventDetails = ({ event }: { event: Event }) => (
+export const EventDetails = ({ event, projectId }: { event: Event; projectId: string }) => (
   <section aria-labelledby="event-heading">
     <h2 id="event-heading">Occurrence at {fullTime(event.timestamp)}</h2>
     <dl className="facts">
@@ -26,8 +27,7 @@ export const EventDetails = ({ event }: { event: Event }) => (
         </>
       )}
     </dl>
-    <h3>Stack trace</h3>
-    {event.stackTrace ? <pre tabIndex={0}>{event.stackTrace}</pre> : <p className="hint">This error had no stack trace.</p>}
+    <StackTrace event={event} projectId={projectId} />
     {event.payload !== null && (
       <>
         <h3>Extra data</h3>

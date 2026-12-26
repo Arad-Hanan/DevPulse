@@ -47,6 +47,6 @@ export function forgetProject(client: QueryClient, id: string) {
   client.removeQueries({
     type: "inactive",
     // Issues and events are stored without their project, so all of them are dropped.
-    predicate: ({ queryKey }) => queryKey.includes(id) || queryKey[0] === "issue" || queryKey[0] === "events",
+    predicate: ({ queryKey }) => queryKey.includes(id) || ["issue", "events", "original-stack"].includes(String(queryKey[0])),
   });
 }

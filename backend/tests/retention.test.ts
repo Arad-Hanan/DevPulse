@@ -158,6 +158,21 @@ describe("events whose job may run again", () => {
 });
 
 describe("the schedule", () => {
+  it("also deletes source maps that were not uploaded again for 90 days", async () => {
+    const addMap = (file: string, days: number) =>
+      prisma.sourceMap.create({
+        data: { projectId, release: "1", file, content: new Uint8Array(1), size: 1, uploadedAt: new Date(now() - days * DAY_MS) },
+      });
+    for (let n = 0; n < 60; n++) await addMap(`${n}.js`, 91);
+    await addMap("recent.js", 89);
+    const retention = startRetention({ startDelayMs: 0, now });
+    await vi.waitFor(async () => {
+      const maps = await prisma.sourceMap.findMany({ where: { projectId }, select: { file: true } });
+      expect(maps).toEqual([{ file: "recent.js" }]);
+    });
+    await retention.close();
+  });
+
   it.each([
     ["Redis", () => vi.spyOn(redis, "set").mockRejectedValueOnce(new Error("Redis is down"))],
     ["the database", () => vi.spyOn(prisma, "$executeRaw").mockRejectedValueOnce(new Error("No database"))],

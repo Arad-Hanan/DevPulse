@@ -68,7 +68,7 @@ function IssueContent({ projectId, issueId }: { projectId: string; issueId: stri
       {events.isSuccess && items.length === 0 && !selected && (
         <p className="empty">The occurrences of this issue were deleted because of their age.</p>
       )}
-      {selected && <EventDetails event={selected} />}
+      {selected && <EventDetails event={selected} projectId={projectId} />}
       {items.length > 0 && (
         <section aria-labelledby="occurrences">
           <h2 id="occurrences">Occurrences</h2>

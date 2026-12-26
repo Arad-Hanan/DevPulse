@@ -6,6 +6,7 @@ import { HttpError, notFound } from "../../lib/http-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { invalidateApiKey } from "../../middleware/api-key.js";
 import { endProjectStreams } from "../../realtime/live-streams.js";
+import { deleteSourceMaps } from "../source-maps/source-maps.service.js";
 
 const ISSUES_PER_BATCH = 500;
 const EVENTS_PER_BATCH = 5_000;
@@ -82,6 +83,10 @@ export async function deleteProject(ownerId: string, projectId: unknown): Promis
   // Before the issues. Otherwise their waiting alerts could be locked in one order here, and in another by a user who
   // is turning off a rule.
   await prisma.alertRule.deleteMany({ where: { projectId: id } });
+
+  // The same for source maps. The deletion waits for one that is being saved.
+  await prisma.uploadToken.deleteMany({ where: { projectId: id } });
+  await deleteSourceMaps({ projectId: id });
 
   let issueIds: string[];
   do {

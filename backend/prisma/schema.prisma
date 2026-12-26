@@ -34,16 +34,18 @@ model User {
 }
 
 model Project {
-  id             String      @id @default(uuid(7)) @db.Uuid
+  id             String       @id @default(uuid(7)) @db.Uuid
   name           String
-  apiKey         String      @unique
-  ownerId        String      @db.Uuid
-  owner          User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  apiKey         String       @unique
+  ownerId        String       @db.Uuid
+  owner          User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   issues         Issue[]
   /// Websites that may send events from a browser. Empty means any.
-  allowedOrigins String[]    @default([])
+  allowedOrigins String[]     @default([])
   alertRules     AlertRule[]
+  uploadToken    UploadToken?
+  sourceMaps     SourceMap[]
 
   @@index([ownerId])
 }
@@ -122,4 +124,30 @@ model AlertDelivery {
   @@index([status, nextAttemptAt])
   @@index([ruleId, createdAt(sort: Desc)])
   @@index([issueId])
+}
+
+/// Permits uploading source maps to one project. Not a part of Project, because saving events locks those rows.
+model UploadToken {
+  projectId String   @id @db.Uuid
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hash      String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// What it takes to translate the stack traces of one JavaScript file of one release. Holds no source code.
+model SourceMap {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  projectId  String   @db.Uuid
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  release    String
+  /// Path of the JavaScript file inside the build folder.
+  file       String
+  /// Compressed JSON, written and read by map-worker.ts.
+  content    Bytes
+  /// Length of the content, which PostgreSQL would have to load to tell.
+  size       Int
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([projectId, release, file])
+  @@index([uploadedAt])
 }

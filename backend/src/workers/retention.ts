@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
 import { redis } from "../lib/redis.js";
+import { deleteSourceMaps, SOURCE_MAP_DAYS } from "../modules/source-maps/source-maps.service.js";
 import { getEventQueue } from "../queue/event-queue.js";
 import type { RunningWorkers } from "./index.js";
 
@@ -30,7 +31,10 @@ const defaults = {
 };
 export type RetentionOptions = Partial<typeof defaults>;
 
-/** Deletes events older than EVENT_RETENTION_DAYS, a minute after the start and then every hour. Issues and their counts stay. */
+/**
+ * Deletes events older than EVENT_RETENTION_DAYS and old source maps, a minute after the start and then every hour.
+ * Issues and their counts stay.
+ */
 export function startRetention(options: RetentionOptions = {}): RunningWorkers {
   const { startDelayMs, intervalMs, now } = { ...defaults, ...options };
   const stop = new AbortController();
@@ -41,8 +45,9 @@ export function startRetention(options: RetentionOptions = {}): RunningWorkers {
       try {
         const cutoff = new Date(now() - env.EVENT_RETENTION_DAYS * DAY_MS);
         await deleteOldEvents(cutoff, stop.signal, options);
+        await deleteSourceMaps({ uploadedAt: { lt: new Date(now() - SOURCE_MAP_DAYS * DAY_MS) } });
       } catch (err) {
-        logger.error({ err }, "Could not delete old events, trying again at the next run");
+        logger.error({ err }, "Could not delete old data, trying again at the next run");
       }
       await pause(intervalMs, stop.signal);
     }
