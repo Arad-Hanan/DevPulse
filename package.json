@@ -25,7 +25,11 @@
     "pretest": "npm run build:packages",
     "build:packages": "npm run build -w packages/shared -w packages/sdk",
     "pretest:e2e": "npm run build:packages",
-    "test:e2e": "npm run test:e2e -w e2e"
+    "test:e2e": "npm run test:e2e -w e2e",
+    "load:up": "node tests/load/stack.mjs up",
+    "load:seed": "node tests/load/stack.mjs seed",
+    "load": "node tests/load/run.mjs",
+    "load:down": "node tests/load/stack.mjs down"
   },
   "devDependencies": {
     "concurrently": "10.1.0",

@@ -1,0 +1,48 @@
+# Added to deploy/compose.yml by stack.mjs, which also sets the variables. Paths start in deploy/.
+x-limits: &limits
+  cpuset: "${LOAD_STACK_CPUS:?}"
+  restart: "no"
+
+services:
+  web:
+    <<: *limits
+    image: devpulse-loadtest-web
+    mem_limit: "${LOAD_WEB_MEMORY:?}"
+  api:
+    <<: *limits
+    image: devpulse-loadtest-app
+    mem_limit: "${LOAD_API_MEMORY:?}"
+  worker:
+    <<: *limits
+    image: devpulse-loadtest-app
+    mem_limit: "${LOAD_WORKER_MEMORY:?}"
+  migrate:
+    <<: *limits
+    image: devpulse-loadtest-migrate
+  postgres:
+    <<: *limits
+    mem_limit: "${LOAD_POSTGRES_MEMORY:?}"
+  redis:
+    <<: *limits
+    mem_limit: "${LOAD_REDIS_MEMORY:?}"
+    # The same as in deploy/, except that the second value can be changed for an experiment.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - "${LOAD_REDIS_FSYNC:-always}"
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - "${REDIS_PASSWORD:?}"
+
+  # Sends the load. It runs inside the network of the containers, because Docker Desktop's port forwarding is slow.
+  generator:
+    image: node:24.24.0-trixie-slim
+    command: ["sleep", "infinity"]
+    init: true
+    cpuset: "${LOAD_GENERATOR_CPUS:?}"
+    mem_limit: 1g
+    volumes: ["../tests/load:/load:ro"]
+    logging: { driver: local }
