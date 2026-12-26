@@ -1,7 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { keys } from "../api/queries.js";
 import { connectLive } from "../lib/live-connection.js";
+
+/** Loads fresh data without cancelling a request in progress. On a slow connection, cancelling would mean never finishing. */
+async function reload(client: QueryClient, queryKey: QueryKey): Promise<void> {
+  // A request already under way may have missed the change, so wait for it and then load again.
+  if (client.isFetching({ queryKey }) > 0) await client.refetchQueries({ queryKey, type: "active" }, { cancelRefetch: false });
+  await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
 
 /** Reloads a project's issues and events when they change. Returns whether the connection is open. */
 export function useLiveUpdates(projectId: string): boolean {
@@ -12,13 +19,12 @@ export function useLiveUpdates(projectId: string): boolean {
     () =>
       connectLive(projectId, {
         onConnected: setConnected,
-        onChanges: (issueIds) => {
-          void client.invalidateQueries({ queryKey: keys.issues(projectId) });
-          for (const id of issueIds) {
-            void client.invalidateQueries({ queryKey: keys.issue(id) });
-            void client.invalidateQueries({ queryKey: keys.events(id) });
-          }
-        },
+        onChanges: (issueIds) =>
+          Promise.all(
+            [keys.issues(projectId), ...issueIds.flatMap((id) => [keys.issue(id), keys.events(id)])].map((key) =>
+              reload(client, key),
+            ),
+          ),
         onGap: () => {
           for (const queryKey of [["issues"], ["issue"], ["events"]]) void client.invalidateQueries({ queryKey });
         },

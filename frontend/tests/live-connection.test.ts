@@ -21,7 +21,7 @@ const issueA = "0198a000-0000-7000-8000-00000000000a";
 const issueB = "0198a000-0000-7000-8000-00000000000b";
 const latest = () => FakeEventSource.opened.at(-1)!;
 const change = (issueId: string) => latest().onmessage!({ data: JSON.stringify({ type: "issue.changed", projectId, issueId }) });
-const handlers = { onChanges: vi.fn(), onGap: vi.fn(), onConnected: vi.fn() };
+const handlers = { onChanges: vi.fn(async (_ids: string[]) => {}), onGap: vi.fn(), onConnected: vi.fn() };
 let disconnect: () => void;
 
 beforeEach(() => {
@@ -38,15 +38,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("reports the first change at once and groups the ones that follow", () => {
+it("reports the first change at once and groups the ones that follow", async () => {
   change(issueA);
   expect(handlers.onChanges.mock.calls).toEqual([[[issueA]]]);
   for (let i = 0; i < 50; i++) change(i % 2 ? issueA : issueB);
   expect(handlers.onChanges).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(1_000);
+  await vi.advanceTimersByTimeAsync(1_000);
   expect(handlers.onChanges.mock.calls[1]).toEqual([[issueB, issueA]]);
-  vi.advanceTimersByTime(5_000);
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(handlers.onChanges).toHaveBeenCalledTimes(2);
+});
+
+it("lets a slow reload finish before starting the next one", async () => {
+  handlers.onChanges.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
+  change(issueA);
+  await vi.advanceTimersByTimeAsync(500);
+  change(issueB);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(handlers.onChanges).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(handlers.onChanges.mock.calls[1]).toEqual([[issueB]]);
 });
 
 it("reloads after a reconnection, but not after the first connection", () => {

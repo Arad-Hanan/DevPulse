@@ -2,6 +2,24 @@
 
 Reports errors from a browser app to DevPulse. It has no runtime dependencies.
 
+## Install
+
+The package is not on npm yet. Build it in the DevPulse repository:
+
+```sh
+npm install
+npm run build:packages
+npm pack -w packages/sdk
+```
+
+This creates `devpulse-sdk-0.1.0.tgz` in the repository's root folder. Install that file in your app:
+
+```sh
+npm install ../DevPulse/devpulse-sdk-0.1.0.tgz
+```
+
+Adjust the path to where the repository is.
+
 ## Usage
 
 Call `init` once, as early as possible:
@@ -74,5 +92,7 @@ Anyone who opens your app can see the API key. It only permits sending events to
 
 - The SDK does not throw and does not change your own error handling.
 - Events that cannot be delivered are dropped. After a failed request, sending pauses for at least 5 seconds.
+- At most 20 identical errors and 60 errors in total are sent per page and minute, so an error in a loop does not use up the project's quota.
+- "ResizeObserver loop" notices are ignored. Browsers raise them during normal operation.
 - At most 30 requests are open at a time. Further events are dropped until one finishes.
 - For scripts from another origin, browsers hide the details and report only "Script error.". Load them with `crossorigin="anonymous"` and CORS headers to get the full error.

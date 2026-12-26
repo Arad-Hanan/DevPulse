@@ -24,7 +24,7 @@ The frontend and backend never import from each other. They share code only thro
 
 ## Local setup
 
-Requires Node.js 24+ and Docker.
+Requires Node.js 24.16 or later and Docker.
 
 ```sh
 npm install

@@ -12,6 +12,9 @@ export interface EventJob {
   event: Omit<IngestEvent, "timestamp"> & { timestamp: string };
 }
 
+/** 1s, 2s, 4s... up to a minute, so saving resumes soon after the database is back. */
+export const retryDelay = (attemptsMade: number): number => Math.min(1_000 * 2 ** (attemptsMade - 1), 60_000);
+
 let queue: Queue<EventJob> | undefined;
 
 export function getEventQueue(): Queue<EventJob> {
@@ -19,11 +22,11 @@ export function getEventQueue(): Queue<EventJob> {
   const created = new Queue<EventJob>(EVENT_QUEUE, {
     connection: redis,
     defaultJobOptions: {
-      // Waits 1s, 2s, 4s... so a database outage of several minutes loses nothing.
-      attempts: 10,
-      backoff: { type: "exponential", delay: 1_000 },
+      // Enough for about two days with the delays below, so a long database outage loses nothing.
+      attempts: 3_000,
+      backoff: { type: "custom" },
       removeOnComplete: { count: 100 },
-      removeOnFail: { count: 1_000 },
+      removeOnFail: { count: 10_000 },
     },
   });
   created.on("error", (err) => logger.error({ err }, "Event queue error"));

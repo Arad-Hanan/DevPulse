@@ -1,6 +1,7 @@
 import type { IngestEventInput } from "@devpulse/shared";
 import { describeError, describeErrorEvent, type ErrorDetails } from "./error.js";
 import { toJson } from "./json.js";
+import { createThrottle } from "./throttle.js";
 import { createTransport, type Transport } from "./transport.js";
 
 /** The server refuses bodies over 256 KB. */
@@ -14,6 +15,7 @@ export interface InitOptions {
 }
 
 const reported = new WeakSet<object>();
+const allow = createThrottle();
 let transport: Transport | undefined;
 let listening = false;
 let busy = false;
@@ -47,6 +49,8 @@ export function captureException(error: unknown, extra?: Record<string, unknown>
 function onError(event: ErrorEvent): void {
   safely(() => {
     if (!(event instanceof ErrorEvent)) return;
+    // A harmless notice from the browser, not an error in the app.
+    if (event.message.startsWith("ResizeObserver loop")) return;
     if (event.error === undefined || event.error === null) send(describeErrorEvent(event));
     else if (markReported(event.error)) send(describeError(event.error));
   });
@@ -80,6 +84,8 @@ function markReported(error: unknown): boolean {
 }
 
 function send(details: ErrorDetails, extra?: unknown): void {
+  if (!allow(`${details.type}: ${details.message}`)) return;
+
   const event = {
     ...details,
     browser: navigator.userAgent,

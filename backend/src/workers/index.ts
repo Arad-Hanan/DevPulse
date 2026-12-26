@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { env } from "../config/env.js";
 import { publishIssueChanged } from "../lib/live.js";
 import { logger } from "../lib/logger.js";
-import { EVENT_QUEUE, type EventJob } from "../queue/event-queue.js";
+import { EVENT_QUEUE, retryDelay, type EventJob } from "../queue/event-queue.js";
 import { saveEvent } from "./save-event.js";
 
 export interface RunningWorkers {
@@ -27,7 +27,11 @@ async function processEvent(job: EventJob): Promise<void> {
 export function startWorkers(): RunningWorkers {
   // Workers wait on Redis for a long time and must survive an outage, so commands may not give up.
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
-  const worker = new Worker<EventJob>(EVENT_QUEUE, (job) => processEvent(job.data), { connection, concurrency: 10 });
+  const worker = new Worker<EventJob>(EVENT_QUEUE, (job) => processEvent(job.data), {
+    connection,
+    concurrency: 10,
+    settings: { backoffStrategy: retryDelay },
+  });
   worker.on("error", (err) => logger.error({ err }, "Event worker error"));
   worker.on("failed", (job, err) =>
     logger.error({ err, eventId: job?.id, attempt: job?.attemptsMade }, "Could not save an event"),
