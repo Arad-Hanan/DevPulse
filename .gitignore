@@ -31,3 +31,7 @@ backend/src/generated/
 
 # Agent worktrees
 /.claude/worktrees/
+
+# Browser test output
+test-results/
+playwright-report/

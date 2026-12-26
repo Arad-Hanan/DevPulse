@@ -1,0 +1,119 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes, createQueryClient } from "../src/App.js";
+import { timeAgo } from "../src/lib/time.js";
+
+const projectId = "0198a000-0000-7000-8000-000000000001";
+const issueId = "0198a000-0000-7000-8000-000000000002";
+const time = "2026-12-26T10:00:00.000Z";
+const user = { id: projectId, email: "dana@example.com", name: null };
+const project = { id: projectId, name: "Shop", apiKey: "dp_test", createdAt: time };
+const issue = { id: issueId, projectId, title: "TypeError: boom", status: "UNRESOLVED", count: 1234, firstSeen: time, lastSeen: time };
+
+type Reply = { status?: number; body: unknown };
+
+/** Answers requests from a "METHOD /path" table and records what was sent. */
+function fakeServer(replies: Record<string, Reply>) {
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    calls.push(call);
+    const reply = replies[call] ?? { status: 404, body: { error: { code: "not_found", message: `No reply for ${call}` } } };
+    return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
+  });
+  return calls;
+}
+
+function open(path: string) {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const loggedOut = { status: 401, body: { error: { code: "unauthenticated", message: "You need to log in" } } };
+
+describe("dashboard", () => {
+  it("sends a visitor to the login page and shows why login failed", async () => {
+    fakeServer({
+      "GET /api/auth/me": loggedOut,
+      "POST /api/auth/login": { status: 401, body: { error: { code: "invalid_credentials", message: "Wrong email or password" } } },
+    });
+    open("/projects");
+    await userEvent.type(await screen.findByLabelText("Email"), "dana@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong-password");
+    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Wrong email or password");
+  });
+
+  it("opens the projects page after a successful login", async () => {
+    fakeServer({
+      "GET /api/auth/me": loggedOut,
+      "POST /api/auth/login": { body: user },
+      "GET /api/projects": { body: [project] },
+    });
+    open("/login");
+    await userEvent.type(await screen.findByLabelText("Email"), "dana@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "correct-horse");
+    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByRole("link", { name: "Shop" })).toBeTruthy();
+  });
+
+  it("asks the server for unresolved issues first, and for others when the filter changes", async () => {
+    const list = `/api/projects/${projectId}/issues`;
+    const calls = fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/projects/${projectId}`]: { body: project },
+      [`GET ${list}?status=UNRESOLVED`]: { body: { items: [issue], nextCursor: null } },
+      [`GET ${list}?status=RESOLVED`]: { body: { items: [], nextCursor: null } },
+    });
+    open(`/projects/${projectId}`);
+    expect(await screen.findByRole("link", { name: "TypeError: boom" })).toBeTruthy();
+    expect(screen.getByText("1,234")).toBeTruthy();
+    await userEvent.click(screen.getByRole("link", { name: "Resolved" }));
+    expect(await screen.findByText("No resolved issues.")).toBeTruthy();
+    expect(calls).toContain(`GET ${list}?status=RESOLVED`);
+  });
+
+  it("returns to the login page when the session expires", async () => {
+    fakeServer({ "GET /api/auth/me": { body: user }, "GET /api/projects": loggedOut });
+    open("/projects");
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  });
+
+  it("shows a reported URL as text, not as a link that could run code", async () => {
+    const event = { id: projectId, issueId, message: "boom", stackTrace: null, browser: null, url: "javascript:alert(1)", payload: null, timestamp: time };
+    fakeServer({
+      "GET /api/auth/me": { body: user },
+      [`GET /api/issues/${issueId}`]: { body: issue },
+      [`GET /api/issues/${issueId}/events`]: { body: { items: [event], nextCursor: null } },
+    });
+    open(`/projects/${projectId}/issues/${issueId}`);
+    expect((await screen.findByText("javascript:alert(1)")).closest("a")).toBeNull();
+  });
+});
+
+describe("timeAgo", () => {
+  const now = Date.parse(time);
+  it.each([
+    [0, "just now"],
+    [59, "just now"],
+    [60, "1 minute ago"],
+    [3 * 3_600, "3 hours ago"],
+    [86_400, "yesterday"],
+    [40 * 86_400, "Nov 16, 2026"],
+  ])("%i seconds ago is %s", (seconds, expected) => {
+    expect(timeAgo(new Date(now - seconds * 1000).toISOString(), now)).toBe(expected);
+  });
+});
