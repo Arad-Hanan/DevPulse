@@ -1,5 +1,6 @@
 import {
   eventPageSchema,
+  eventStatsSchema,
   issuePageSchema,
   issueSchema,
   projectSchema,
@@ -7,9 +8,10 @@ import {
   type IssueStatus,
   type LoginInput,
   type RegisterInput,
+  type StatsPeriod,
   type User,
 } from "@devpulse/shared";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { request, requestNothing, RequestError } from "./client.js";
 
 export const keys = {
@@ -18,6 +20,7 @@ export const keys = {
   project: (id: string) => ["projects", id] as const,
   issues: (projectId: string) => ["issues", projectId] as const,
   issue: (id: string) => ["issue", id] as const,
+  stats: (id: string) => ["stats", id] as const,
   events: (issueId: string) => ["events", issueId] as const,
 };
 
@@ -86,13 +89,13 @@ export function useCreateProject() {
   });
 }
 
-export const useIssues = (projectId: string, status: IssueStatus | undefined) =>
+export const useIssues = (projectId: string, status: IssueStatus | undefined, search: string) =>
   useInfiniteQuery({
-    queryKey: [...keys.issues(projectId), status ?? "ALL"],
+    queryKey: [...keys.issues(projectId), status ?? "ALL", search],
     queryFn: ({ pageParam }) =>
       request(
         issuePageSchema,
-        withCursor(`/projects/${encodeURIComponent(projectId)}/issues`, { status, cursor: pageParam }),
+        withCursor(`/projects/${encodeURIComponent(projectId)}/issues`, { status, search, cursor: pageParam }),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
@@ -108,6 +111,18 @@ export const useHasIssues = (projectId: string) =>
     },
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+
+export const useEventStats = (source: "projects" | "issues", id: string, period: StatsPeriod) =>
+  useQuery({
+    queryKey: [...keys.stats(id), period],
+    queryFn: async () => {
+      const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+      const path = withCursor(`/${source}/${encodeURIComponent(id)}/stats`, { period, timeZone });
+      return { ...(await request(eventStatsSchema, path)), period };
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
   });
 
 export const useIssue = (id: string) =>

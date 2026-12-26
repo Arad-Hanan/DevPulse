@@ -7,6 +7,7 @@ import { Page } from "../components/Page.js";
 import { Time } from "../components/Time.js";
 import { EventDetails } from "../features/issues/EventDetails.js";
 import { StatusActions } from "../features/issues/StatusActions.js";
+import { EventStatsPanel } from "../features/stats/EventStatsPanel.js";
 import { STATUS_LABELS } from "../features/issues/status.js";
 import { useLiveUpdates } from "../hooks/useLiveUpdates.js";
 import { fullTime } from "../lib/time.js";
@@ -55,6 +56,7 @@ export function IssuePage() {
           </dd>
         </div>
       </dl>
+      <EventStatsPanel source="issues" id={issueId} />
       {events.isPending && <p className="loading">Loading occurrences…</p>}
       {events.isError && <ErrorMessage error={events.error} onRetry={() => events.refetch()} />}
       {events.isSuccess && items.length === 0 && !selected && (

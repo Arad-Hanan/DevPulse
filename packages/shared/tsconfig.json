@@ -6,6 +6,7 @@
     "rootDir": ".",
     "outDir": "dist",
     "declaration": true,
+    "lib": ["ES2024"],
     "types": [],
     "strict": true,
     "noUncheckedIndexedAccess": true,
