@@ -7,6 +7,13 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),
   EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
+  DASHBOARD_URL: z
+    .url({ protocol: /^https?$/ })
+    .max(500)
+    .transform((url) => url.replace(/\/+$/, ""))
+    .optional(),
+  // Off when NODE_ENV is missing, because a server without it may well be a public one.
+  ALERTS_ALLOW_PRIVATE_ADDRESSES: z.stringbool().default(["development", "test"].includes(process.env.NODE_ENV ?? "")),
 });
 
 const result = schema.safeParse(process.env);

@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
+import { Prisma, type AlertReason, type IssueStatus } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import type { EventJob } from "../queue/event-queue.js";
 import { fingerprint } from "./fingerprint.js";
@@ -26,7 +27,8 @@ export async function saveEvent({ id, projectId, event }: EventJob): Promise<Sav
       if (projects.length === 0) return { status: "project-deleted" };
 
       // This locks the issue row, so other events of the same issue wait here for their turn.
-      const [issue] = await tx.$queryRaw<[{ id: string }]>`
+      // The status stays as it was, which shows whether the issue has just returned.
+      const [issue] = await tx.$queryRaw<[{ id: string; count: number; status: IssueStatus }]>`
         INSERT INTO "Issue" AS issue (id, "projectId", fingerprint, title, count, environments, "firstSeen", "lastSeen")
         VALUES (${randomUUIDv7()}::uuid, ${projectId}::uuid, ${issueFingerprint}, ${title}, 1,
                 ${environment ? [environment] : []}::text[],
@@ -37,21 +39,38 @@ export async function saveEvent({ id, projectId, event }: EventJob): Promise<Sav
             WHEN EXCLUDED.environments <@ issue.environments OR cardinality(issue.environments) >= ${MAX_ENVIRONMENTS}
             THEN issue.environments ELSE issue.environments || EXCLUDED.environments END,
           "firstSeen" = LEAST(issue."firstSeen", EXCLUDED."firstSeen"),
-          "lastSeen" = GREATEST(issue."lastSeen", EXCLUDED."lastSeen"),
-          status = CASE WHEN issue.status = 'RESOLVED' THEN 'UNRESOLVED' ELSE issue.status END
-        RETURNING id`;
+          "lastSeen" = GREATEST(issue."lastSeen", EXCLUDED."lastSeen")
+        RETURNING id, count, status`;
 
       const { count: inserted } = await tx.event.createMany({
         data: [{ id, issueId: issue.id, message, stackTrace, browser, url, payload, timestamp, environment, release }],
         skipDuplicates: true,
       });
       if (inserted === 0) throw new DuplicateEvent();
+
+      if (issue.status === "RESOLVED") {
+        await tx.issue.update({ where: { id: issue.id }, data: { status: "UNRESOLVED" } });
+        await createAlerts(tx, projectId, issue.id, "RETURNED");
+      } else if (issue.count === 1) {
+        await createAlerts(tx, projectId, issue.id, "NEW");
+      }
       return { status: "saved", issueId: issue.id };
     });
   } catch (err) {
     if (err instanceof DuplicateEvent) return { status: "duplicate" };
     throw err;
   }
+}
+
+async function createAlerts(tx: Prisma.TransactionClient, projectId: string, issueId: string, reason: AlertReason) {
+  // The lock waits for a rule that is being deleted and then skips it. Without it the insert would fail.
+  await tx.$executeRaw`
+    INSERT INTO "AlertDelivery" (id, "ruleId", "issueId", reason)
+    SELECT gen_random_uuid(), id, ${issueId}::uuid, ${reason}::"AlertReason"
+    FROM "AlertRule"
+    WHERE "projectId" = ${projectId}::uuid AND enabled
+      AND ${reason === "NEW" ? Prisma.sql`"onNew"` : Prisma.sql`"onReturned"`}
+    FOR KEY SHARE`;
 }
 
 export function issueTitle(type: string, message: string): string {
