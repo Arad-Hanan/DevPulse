@@ -4,6 +4,23 @@ DevPulse collects the errors of your apps and shows them in a dashboard, like a 
 
 It is built with Node.js, TypeScript, PostgreSQL (Prisma), Redis and React.
 
+**[Open the live demo](https://arad-hanan.github.io/DevPulse/)**. It is the real dashboard with made-up errors, and runs only in your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png" />
+  <img src="docs/images/dashboard-light.png" alt="The page of a project: a chart of the events of the last 24 hours, and the list of its unresolved issues" />
+</picture>
+
+## Highlights
+
+- **Accepted events are not lost.** The API answers only after the event is on disk in a queue. In the [load tests](tests/load/README.md), 1.06 million accepted events were checked against the database, and none was missing.
+- **Live dashboard.** With 300 open streams, a change reached all of them within 63 ms (p99).
+- **Readable stack traces.** Uploaded source maps turn minified code back into the original files, lines and functions.
+- **Alerts** by signed webhooks when an issue is new or returns, also to Slack and Discord.
+- **Tested** with unit, integration and browser tests in CI, which also builds and starts the production containers.
+
+How it works, and what can still go wrong, is in [Architecture](docs/architecture.md).
+
 ## Quick start
 
 You need Node.js 24.16 or later and Docker. Clone this repository and run these commands in its root folder:
@@ -47,7 +64,7 @@ The files in `deploy/` run the whole system with Docker Compose. See [Deployment
 | Folder | Purpose |
 |---|---|
 | `backend/` | API server and background worker. Its settings are described in `backend/.env.example` |
-| `frontend/` | Dashboard |
+| `frontend/` | Dashboard. `frontend/demo/` holds the live demo: `npm run dev:demo -w frontend` |
 | `packages/shared/` | Validation schemas and API types used by both sides |
 | `packages/sdk/` | Client library that captures errors in monitored apps |
 | `examples/demo-app/` | An app with buttons that cause errors |

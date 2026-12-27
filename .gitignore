@@ -39,5 +39,8 @@ playwright-report/
 /e2e/.dist-demo/
 /e2e/.vite/
 
+# Demo for GitHub Pages
+/frontend/dist-demo/
+
 # Packed packages
 *.tgz
